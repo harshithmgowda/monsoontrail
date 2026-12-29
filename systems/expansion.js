@@ -641,10 +641,10 @@ export function createExpansion(api) {
       spawnFighter("bandit", 620, 2, 2);
       setPin({ x: 360, z: 2, name: "Caravan master" });
     } else if (id === "m_rescue") {
-      // 3 stranded villagers floating in flooded coastal waters west of Fishing Village!
+      // 3 stranded villagers bobbing visibly at the surface west of Fishing Village!
       for (let [rx, rz] of [[-120, 134], [-132, 120], [-128, 146]]) {
         const vo = person(0x37594f);
-        vo.position.set(rx, -1.05, rz); scene.add(vo);
+        vo.position.set(rx, -0.35, rz); scene.add(vo);
         state.mObjects.push({ x: rx, z: rz, m: vo, label: "Rescue villager", done: false, swimRescue: true });
       }
       state.missionTimer = 150;
@@ -720,7 +720,13 @@ export function createExpansion(api) {
       return true;
     }
     a.hp = (a.hp ?? 3) - dmg;
+    a.stun = getTime() + 0.95;
     a.wait = getTime() + 6;
+    const pNow = getP();
+    const kx = a.x - pNow.x, kz = a.z - pNow.z, kl = max(0.01, hypot(kx, kz));
+    if (!blocked(a.x + (kx / kl) * 0.55, a.z + (kz / kl) * 0.55, 0.35)) {
+      a.x += (kx / kl) * 0.55; a.z += (kz / kl) * 0.55;
+    }
     spawnHitSparks(a.o.position, 0xff7043);
     sfxWeapon(1);
     if (a.hp <= 0) {
@@ -742,7 +748,7 @@ export function createExpansion(api) {
       p.bounty = (p.bounty || 0) + 10;
       state.bountyCool = 10;
       honor(-12, a.name);
-      say(a.name + " struck! Witnesses alerted · Bounty " + p.bounty);
+      say(a.name + " · " + a.hp + " HP left · Bounty " + p.bounty);
       alertWitnessesAndGuards(a.x, a.z);
     }
     save();
@@ -768,12 +774,18 @@ export function createExpansion(api) {
 
   function hitCustomEnemy(e, dmg) {
     e.hp -= dmg;
-    e.stun = getTime() + 0.55;
+    e.stun = getTime() + 0.65;
+    const pNow = getP();
+    const kx = e.x - pNow.x, kz = e.z - pNow.z, kl = max(0.01, hypot(kx, kz));
+    if (!blocked(e.x + (kx / kl) * 0.6, e.z + (kz / kl) * 0.6, 0.45)) {
+      e.x += (kx / kl) * 0.6; e.z += (kz / kl) * 0.6;
+    }
     spawnHitSparks(e.o.position, e.isBoss ? 0xffe466 : 0xff7043);
     sfxWeapon(1);
     if (e.hp <= 0) {
       e.alive = false;
-      e.o.visible = false;
+      e.fallStart = getTime();
+      e.fallUntil = getTime() + 0.65;
       const p = ensureSave();
       p.silver += e.isBoss ? 35 : 8;
       say((e.isGuard ? "Guard" : e.isBoss ? "Commander" : "Bandit") + " defeated · +" + (e.isBoss ? 35 : 8) + " silver");
@@ -1033,7 +1045,19 @@ export function createExpansion(api) {
     // ---- Mission Enemies & Crime Guards AI ----
     const allFighters = [...state.mEnemies, ...state.guards];
     for (let f of allFighters) {
-      if (!f.alive) continue;
+      if (!f.alive) {
+        if (f.fallUntil && t < f.fallUntil) {
+          const prog = clamp((t - f.fallStart) / 0.45, 0, 1);
+          f.o.rotation.x = prog * 1.48;
+          f.o.position.y = floor(f.x, f.z) + prog * 0.14;
+          f.o.visible = true;
+        } else if (f.fallUntil) {
+          f.o.visible = false;
+          f.fallUntil = 0;
+        }
+        continue;
+      }
+      f.o.rotation.x = 0;
       const d = dist(f, p);
       if (d > 75) { f.o.visible = false; continue; }
       f.o.visible = true;
@@ -1079,12 +1103,14 @@ export function createExpansion(api) {
       say("Roadside ambush! Bandits block the Royal Highway!");
     }
 
-    // Fleeing witness NPCs run safely away
+    // Fleeing witness NPCs stagger briefly on hit before running safely away
     for (let r of residents) {
       if (r.dead) { r.o.rotation.x = 1.48; r.o.position.y = floor(r.x, r.z) + 0.14; continue; }
+      if (t < (r.stun || 0)) { r.o.rotation.x = 0.22; continue; }
+      r.o.rotation.x = 0;
       if (r.state === "Fleeing" && t < (r.fleeUntil || 0)) {
         const ang = atan2(r.x - p.x, r.z - p.z);
-        const nx = r.x + sin(ang) * dt * 3.1, nz = r.z + cos(ang) * dt * 3.1;
+        const nx = r.x + sin(ang) * dt * 2.5, nz = r.z + cos(ang) * dt * 2.5;
         if (!blocked(nx, nz, 0.3) && floor(nx, nz) > 0.1) { r.x = nx; r.z = nz; r.o.rotation.y = ang; }
       }
     }
@@ -1095,7 +1121,7 @@ export function createExpansion(api) {
     return [
       ...state.mEnemies.filter(e => e.alive),
       ...state.guards.filter(g => g.alive),
-      ...residents.filter(r => !r.dead && !["Meera", "Kannan", "Revati"].includes(r.name)).map(r => ({ ...r, _resident: r, isRes: true, hp: r.hp ?? 3 })),
+      ...residents.filter(r => !r.dead && !["Meera", "Kannan", "Revati"].includes(r.name)).map(r => ({ ...r, _resident: r, isRes: true, labelName: r.name, maxHp: 3, hp: r.hp ?? 3 })),
     ];
   }
 

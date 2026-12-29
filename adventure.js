@@ -6,7 +6,46 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
 import { createExpansion, extraCamps, extraLanes, extraSeaLanes } from "./systems/expansion.js";
 let pipeline, contactPass, aa, sharpPass;
-let expansion, boatSpeed = 0, boatYawVel = 0, horseSpeed = 0, horseBank = 0, blocking = false, dodgeTimer = 0, dodgeAng = 0, shieldMesh, rippleRing, boatWake, splashTick = 0;
+let expansion, boatSpeed = 0, boatYawVel = 0, horseSpeed = 0, horseBank = 0, horseTurnVel = 0, hitStop = 0, mouseDown = false, blocking = false, dodgeTimer = 0, dodgeAng = 0, shieldMesh, rippleRing, boatWake, splashTick = 0;
+const LOAD_TIPS = [
+  "Hold Right Click to aim precisely (ADS) — headshots deal critical damage with the bow.",
+  "Hold X or B to raise your brass-rimmed dhal shield and block 75% of incoming damage.",
+  "Press J to open all 10 Story Missions across Malabar Coast, Sahyadri, and Vijayanagara.",
+  "Steer boats with W/S thrust & reverse and A/D rudder — press E near piers to dock.",
+  "Ride straight east along the Royal Highway through Agricultural Village to the Royal Palace.",
+];
+let loadTipIdx = 0, loadSlideIdx = 0, loadSlideTimer = null, loadStartAt = performance.now(), loadDismissed = false;
+function dismissLoader() {
+  if (loadDismissed) return;
+  loadDismissed = true;
+  if (loadSlideTimer) { clearInterval(loadSlideTimer); loadSlideTimer = null; }
+  const ld = document.getElementById("loader");
+  if (ld) ld.classList.add("done");
+}
+function startLoadSlides() {
+  // Slide rotation begins immediately via inline script in index.html while game.js downloads.
+}
+startLoadSlides();
+function setLoad(pct, text) {
+  const f = document.getElementById("loadFill");
+  const pEl = document.getElementById("loadPct");
+  const tEl = document.getElementById("loadText");
+  const tipEl = document.getElementById("loadTip");
+  const skEl = document.getElementById("loadSkip");
+  const ld = document.getElementById("loader");
+  if (f) f.style.width = Math.min(100, Math.max(0, pct)) + "%";
+  if (pEl) pEl.textContent = Math.round(pct) + "%";
+  if (tEl && text) tEl.textContent = text;
+  if (tipEl && pct > 20 && pct % 25 < 15) tipEl.textContent = LOAD_TIPS[++loadTipIdx % LOAD_TIPS.length];
+  if (ld && pct >= 100) {
+    if (skEl) skEl.hidden = false;
+    ld.onclick = dismissLoader;
+    window.addEventListener("keydown", dismissLoader, { once: true });
+    // Let players enjoy the smooth dual-image cross-fade (skippable immediately via click/key).
+    const waitMs = Math.max(1500, 4800 - (performance.now() - loadStartAt));
+    setTimeout(dismissLoader, waitMs);
+  }
+}
 function present() {
   if (prefs.grade !== 2) return renderer.render(scene, cam);
   if (!pipeline) {
@@ -492,9 +531,13 @@ async function heads() {
       let { scene: s } = await packed.parseAsync(bytes.buffer, "");
       s.traverse((o) => {
         if (o.isMesh) {
-          o.material.roughness = 0.88;
-          o.material.metalness = 0;
-          o.material.normalScale?.setScalar(0.65);
+          o.material.roughness = 0.56;
+          o.material.metalness = 0.02;
+          o.material.normalScale?.setScalar(1.15);
+          if (o.material.emissive) {
+            o.material.emissive.setHex(0x1f0c06);
+            o.material.emissiveIntensity = 0.14;
+          }
           o.castShadow = true;
           portraits[i] = o;
         }
@@ -2385,6 +2428,13 @@ function community(dt) {
       o.position.set(a.x, floor(a.x, a.z) + 0.14, a.z);
       continue;
     }
+    if (time < (a.stun || 0)) {
+      o.visible = true;
+      o.rotation.x = 0.2;
+      o.position.set(a.x, floor(a.x, a.z), a.z);
+      o.pose(time, 0, false);
+      continue;
+    }
     if (a.state === "Fleeing" && time < (a.fleeUntil || 0)) {
       o.visible = true;
       o.position.set(a.x, floor(a.x, a.z), a.z);
@@ -3066,7 +3116,8 @@ function attack() {
     if (!a?.o.visible) return;
     const dmg = (weapon === 2 ? 2 : 1) * (crit ? 2 : 1);
     hitShake = crit ? 1.1 : weapon === 2 ? 0.9 : 0.6;
-    hitFlash = crit ? 0.34 : 0.24;
+    hitFlash = crit ? 0.36 : 0.26;
+    hitStop = weapon ? (crit ? 0.055 : 0.036) : 0.015;
     sfxWeapon(weapon ? 1 : 0);
     spawnHitSparks(
       a.o.position,
@@ -3091,7 +3142,8 @@ function attack() {
         a.z += (kz / kl) * 0.7;
       }
       if (a.hp <= 0) {
-        a.o.visible = false;
+        a.fallStart = time;
+        a.fallUntil = time + 0.55;
         a.respawn = time + 90;
         p.silver += 25;
         honor(5, a.kind === "tiger" ? "Forest hunters" : "Savanna watch");
@@ -3120,7 +3172,8 @@ function attack() {
       a.hp -= dmg;
       a.stun = time + 0.55;
       if (a.hp <= 0) {
-        a.o.visible = false;
+        a.fallStart = time;
+        a.fallUntil = time + 0.55;
         p.defeated.push(a.id);
         p.silver += 5;
         say(
@@ -3149,16 +3202,12 @@ function attack() {
   } else {
     p.arrows--;
     const isCrit = !!candidate?._crit;
-    let o = pole(
-      scene,
-      aiming ? 0xffef9f : 0xffe8b0,
-      p.x,
-      hero.position.y + 1.48,
-      p.z,
-      0.032,
-      0.98,
-      0.032,
-    );
+    let o = group(scene, p.x, hero.position.y + 1.48, p.z);
+    pole(o, aiming ? 0xffe296 : 0x9b6b3a, 0, 0, 0, 0.022, 0.98, 0.022);
+    const tip = new T.Mesh(new T.ConeGeometry(0.038, 0.14, 6), new T.MeshStandardMaterial({ color: 0xe6edf2, metalness: 0.92, roughness: 0.2 }));
+    tip.position.y = 0.54; o.add(tip);
+    const fletch = new T.Mesh(new T.BoxGeometry(0.09, 0.18, 0.015), new T.MeshBasicMaterial({ color: 0xc93822 }));
+    fletch.position.y = -0.4; o.add(fletch);
     // Exact camera-center world direction ray when free-aiming, pinpoint lock when over target!
     const aimDir = new V();
     cam.getWorldDirection(aimDir);
@@ -3185,8 +3234,9 @@ function attack() {
       v,
       spd,
       life,
-      grav: candidate || aiming ? 0.4 : 2.8,
+      grav: candidate || aiming ? 0.35 : 2.2,
       hit: () => impact(candidate, isCrit),
+      hitAny: (tgt) => impact(tgt, aiming),
     });
   }
 }
@@ -3243,17 +3293,41 @@ function adventure(dt) {
     }
     s.o.position.addScaledVector(s.v, (s.spd || 42) * min(dt, s.life));
     s.life -= dt;
+    // Live mid-flight swept hit detection so free-aim & moving shots genuinely connect!
+    let hitLive = null;
+    const sweepPool = [...marks, ...foes, ...predators.filter((pr) => pr.hp > 0), ...(expansion ? expansion.getCombatTargets() : [])];
+    for (const tg of sweepPool) {
+      if (!tg.o?.visible || tg.dead || tg.alive === false) continue;
+      if (!tg.hp && !tg.isPred && !tg.isRes && (weapon || p.jobs[1] !== 1)) continue;
+      const dx = s.o.position.x - tg.x, dz = s.o.position.z - tg.z;
+      const ty = tg.o.position.y + (tg.isPred ? 0.65 : 1.05);
+      if (dx * dx + dz * dz < 0.85 && abs(s.o.position.y - ty) < (tg.isPred ? 0.8 : 1.1)) {
+        hitLive = tg; break;
+      }
+    }
     if (
+      hitLive ||
       s.life <= 0 ||
       blocked(s.o.position.x, s.o.position.z, 0.05, s.o.position.y)
     ) {
-      if (s.life <= 0) s.hit();
+      if (hitLive && s.hitAny) s.hitAny(hitLive);
+      else if (s.life <= 0) s.hit();
       scene.remove(s.o);
       shots.splice(shots.indexOf(s), 1);
     }
   }
   for (let a of foes) {
+    if (a.fallUntil) {
+      if (time < a.fallUntil) {
+        const prog = clamp((time - a.fallStart) / 0.45, 0, 1);
+        a.o.visible = true;
+        a.o.rotation.x = prog * 1.48;
+        a.o.position.y = height(a.x, a.z) + prog * 0.14;
+      } else { a.o.visible = false; a.fallUntil = 0; }
+      continue;
+    }
     if (!a.o.visible) continue;
+    a.o.rotation.x = 0;
     let d = dist(a, p);
     a.o.pose(time * 9, d < 17 ? 0.87 : 0.05, false);
     if (d < 17 && d > 0.01 && time > (a.stun || 0) && !cut) {
@@ -4219,15 +4293,23 @@ const animations = Object.fromEntries(
   ]),
 );
 async function loadPeople() {
+  setLoad(16, "Loading rigged human skeletons…");
   const loader = new GLTFLoader();
   models = await Promise.all(
     [male, female, shortHair, longHair, beard].map(
       async (json) => (await loader.parseAsync(JSON.stringify(json), "")).scene,
     ),
   );
-  await Promise.all([heads(), landscape(), loadFauna()]);
+  setLoad(38, "Loading high-res Rocketbox faces, PBR terrain & wildlife…");
+  await Promise.all([
+    heads().then(() => setLoad(56, "Loaded Rocketbox PBR avatars…")),
+    landscape().then(() => setLoad(74, "Loaded PBR textures, sky HDR & foliage…")),
+    loadFauna().then(() => setLoad(86, "Loaded animated Marwari horse, tiger & lion…")),
+  ]);
+  setLoad(93, "Constructing 33-settlement world & audio…");
   start(false, true);
   menu();
+  setLoad(100, "Ready!");
 }
 function person(color) {
   let root = group(),
@@ -4306,7 +4388,8 @@ function person(color) {
     g.setAttribute("tailor", new T.Float32BufferAttribute(cloth, 3));
     m.material = m.material.clone();
     m.material.vertexColors = true;
-    m.material.roughness = 0.85;
+    m.material.roughness = 0.72;
+    m.material.metalness = 0.03;
     m.material.onBeforeCompile = (s) => {
       s.uniforms.fiber = { value: linen };
       s.vertexShader =
@@ -4421,14 +4504,14 @@ function person(color) {
     metalness: 0.86,
     roughness: 0.26,
   });
-  // Tight collar band wrapping right around the real fabric neckline (hides head/neck transition naturally)
-  const collarY = identity === 3 ? 0.044 : f ? 0.052 : 0.068,
-    cRx = identity === 3 ? 0.068 : f ? 0.064 : 0.078,
-    cRz = identity === 3 ? 0.064 : f ? 0.06 : 0.074;
+  // Sleek snug collar trim hugging the real neckline (zero thick torus ring!)
+  const collarY = identity === 3 ? 0.028 : f ? 0.038 : 0.056,
+    cRx = identity === 3 ? 0.064 : f ? 0.061 : 0.075,
+    cRz = identity === 3 ? 0.06 : f ? 0.057 : 0.071;
   tube(
     wrap,
     shawlMat,
-    f ? 0.022 : 0.024,
+    f ? 0.011 : 0.013,
     Array.from({ length: 22 }, (_, i) => {
       let a = (i * PI * 2) / 21;
       return [
@@ -4545,7 +4628,7 @@ function person(color) {
     }
     if (!player) root.visible = true;
     let moving = s > 0.18,
-      swimming = player && p.mode === "foot" && floor(p.x, p.z) < -0.48;
+      swimming = player && p.mode === "foot" && floor(p.x, p.z) < -0.55;
     let name =
       player && time < action && time > attackUntil && !ride && !moving
         ? "Interact"
@@ -4606,6 +4689,17 @@ function person(color) {
             : key === "browInnerUp"
               ? 0.14 + 0.09 * sin(sec * 3)
               : 0;
+    }
+    if (swimming && head) {
+      model.position.y = 0;
+      model.updateMatrixWorld(true);
+      const hPos = head.getWorldPosition(new V());
+      const desired = (moving ? 0.34 : 0.42) + 0.05 * sin(time * 3.1);
+      model.position.y += clamp(desired - hPos.y, -0.3, 1.45);
+      model.position.z = 0;
+    } else if (!ride) {
+      model.position.y = 0;
+      model.position.z = 0;
     }
     if (ride) {
       model.position.y = 0.898 - pelvis.position.y;
@@ -6792,8 +6886,8 @@ function start(resume, demo = false) {
     a.route = null;
     a.returning = false;
   }
-  boatSpeed = boatYawVel = horseSpeed = horseBank = dodgeTimer = 0;
-  blocking = false;
+  boatSpeed = boatYawVel = horseSpeed = horseBank = horseTurnVel = hitStop = dodgeTimer = 0;
+  blocking = mouseDown = false;
   expansion?.resetRun();
   $("cover").hidden = true;
   $("hud").hidden = false;
@@ -7030,6 +7124,8 @@ function loop(now) {
       -18.2 + sin(i * 4) * 0.5,
     ),
   );
+  if (hitStop > 0) { hitStop = max(0, hitStop - dt); dt *= 0.18; }
+  if (mouseDown && active && !cut && !wheel && weapon < 3 && p.mode !== "boat") useItem();
   let ride = p.mode === "horse",
     sail = p.mode === "boat",
     yPre = floor(p.x, p.z),
@@ -7152,6 +7248,35 @@ function loop(now) {
       if (hitShore) boatSpeed *= 0.45;
     }
     v = hypot(p.x - ox, p.z - oz);
+  } else if (ride) {
+    // True forward-only horseback steering — ZERO sideways crab-sliding!
+    if (b) {
+      // Smoothly turn the horse's nose on A/D and lean gently into the turn
+      horseTurnVel += (-b * (a < 0 ? -1.85 : 2.3) - horseTurnVel) * min(1, dt * 9);
+      hero.rotation.y += horseTurnVel * dt;
+      horseBank += (clamp(-b * 0.1, -0.12, 0.12) - horseBank) * min(1, dt * 8);
+    } else if (a > 0) {
+      // Follow camera heading smoothly when riding straight forward (W only)
+      horseTurnVel *= max(0, 1 - dt * 10);
+      const targetAngle = PI - yaw;
+      const diff = atan2(sin(targetAngle - hero.rotation.y), cos(targetAngle - hero.rotation.y));
+      hero.rotation.y += diff * min(1, dt * 6.5);
+      horseBank += (clamp(-diff * 0.22, -0.11, 0.11) - horseBank) * min(1, dt * 8);
+    } else {
+      horseTurnVel *= max(0, 1 - dt * 10);
+      horseBank *= max(0, 1 - dt * 8);
+    }
+    const moveDir = a < 0 ? -1 : 1;
+    const hMove = a ? v * moveDir : 0;
+    if (abs(hMove) > 0.0005) {
+      const heading = PI - hero.rotation.y;
+      const dxH = hMove * sin(heading), dzH = -hMove * cos(heading);
+      const n = Math.max(1, Math.ceil(abs(hMove) / 0.18));
+      for (let i = 0; i < n; i++) {
+        if (valid(p.x + dxH / n, p.z)) p.x += dxH / n;
+        if (valid(p.x, p.z + dzH / n)) p.z += dzH / n;
+      }
+    }
   } else if (moving) {
     let n = Math.max(1, Math.ceil(v / 0.18));
     for (let i = 0; i < n; i++) {
@@ -7160,10 +7285,7 @@ function loop(now) {
     }
     let angle = PI - dir;
     let diff = atan2(sin(angle - hero.rotation.y), cos(angle - hero.rotation.y));
-    hero.rotation.y += diff * min(1, dt * (ride ? 7.5 : 12));
-    if (ride) horseBank += (clamp(-diff * 0.25, -0.14, 0.14) - horseBank) * min(1, dt * 8);
-  } else if (ride) {
-    horseBank *= max(0, 1 - dt * 8);
+    hero.rotation.y += diff * min(1, dt * 12);
   }
   v = hypot(p.x - ox, p.z - oz);
   let y = floor(p.x, p.z),
@@ -7172,7 +7294,7 @@ function loop(now) {
       : ride
         ? y + 0.68 + 0.042 * speed * sin(phase * 2)
         : swim
-          ? -0.82 + 0.05 * sin(time * 3.1)
+          ? -0.35 + (keys[" "] ? 0.18 : 0) + 0.05 * sin(time * 3.1)
           : y + altitude;
   if (ride || sail) Object.assign(p[p.mode], { x: p.x, z: p.z });
   horse.position.set(p.horse.x, floor(p.horse.x, p.horse.z), p.horse.z);
@@ -7244,7 +7366,21 @@ function loop(now) {
   hero.cape.material.color.set(p.tint);
   if (hero.scabbardMat) hero.scabbardMat.color.set(p.tint).multiplyScalar(0.29);
   horse.pose(ride && v > 0.0001 ? speed : 0);
-  if (ride) hero.position.y = y + horse.seatHeight();
+  if (ride) {
+    // Lock protagonist EXACTLY onto the horse's tilted saddle anchor (zero sideways slip!)
+    horse.updateMatrixWorld(true);
+    const sAnchor = horse.getObjectByName("prop_rider");
+    if (sAnchor) {
+      const sw = sAnchor.getWorldPosition(new V());
+      hero.position.set(sw.x, y + horse.seatHeight(), sw.z);
+    } else {
+      hero.position.y = y + horse.seatHeight();
+    }
+    hero.rotation.x = horse.rotation.x * 0.62;
+    hero.rotation.z = horse.rotation.z * 0.85;
+  } else {
+    hero.rotation.z *= max(0, 1 - dt * 10);
+  }
   actors.forEach((o, i) => {
     if (dist(o.position, p) < 4)
       o.rotation.y = atan2(p.x - o.position.x, p.z - o.position.z);
@@ -7297,7 +7433,7 @@ function loop(now) {
               }
             },
           ]
-        : dist(p, p.horse) < 3
+        : !swim && dist(p, p.horse) < 3
           ? [
               "Mount horse",
               () => {
@@ -7431,10 +7567,18 @@ function loop(now) {
           ? lockedTarget.kind === "tiger"
             ? "Bengal Tiger"
             : "Asiatic Lion"
-          : lockedTarget.hp
-            ? "Raider"
-            : "Shield Target";
-        const maxHp = lockedTarget.isPred ? 3 : lockedTarget.hp ? 2 : 1;
+          : lockedTarget.isRes
+            ? lockedTarget.labelName || "Villager"
+            : lockedTarget.isGuard
+              ? "Guard"
+              : lockedTarget.isBoss
+                ? "Commander"
+                : lockedTarget.kind === "bandit"
+                  ? "Bandit"
+                  : lockedTarget.hp
+                    ? "Raider"
+                    : "Shield Target";
+        const maxHp = lockedTarget.maxHp || (lockedTarget.isPred ? 3 : lockedTarget.hp ? 2 : 1);
         const curHp = lockedTarget.hp || 1;
         aimInf.innerHTML =
           lbl +
@@ -7744,14 +7888,17 @@ onpointerdown = (e) => {
     lock();
     return;
   }
-  if ((document.pointerLockElement || aiming) && e.button === 0) useItem();
-  else {
+  if ((document.pointerLockElement || aiming) && e.button === 0) {
+    mouseDown = true;
+    useItem();
+  } else {
     drag = true;
     lock();
   }
 };
 onpointerup = (e) => {
   if (e.button === 2) aiming = false;
+  if (e.button === 0) mouseDown = false;
   drag = false;
 };
 onpointermove = (e) => {
