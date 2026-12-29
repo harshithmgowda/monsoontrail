@@ -1,0 +1,34 @@
+The files in this directory are Copyright (C) 2009 Wildfire Games.
+
+These files are licensed under the Creative Commons Attribution-Share Alike 3.0
+(CC-by-sa) license, available at http://creativecommons.org/licenses/by-sa/3.0/
+
+Briefly, this means:
+
+* You may use, modify and distribute these files, for commercial and
+  non-commercial purposes.
+
+* If you distribute one of these files, you must include attribution (e.g.
+  in the credits screen of a game or a video, or in a text file accompanying
+  the files). The attribution must include:
+  * A link to http://creativecommons.org/licenses/by-sa/3.0/
+  * The name "Wildfire Games" as the original author
+  * A link to http://www.wildfiregames.com/
+
+* If you distribute one of these files, you must release it (and any
+  modifications you have made to it) under the CC-by-sa license.
+
+Some of the files in the "textures/" directory are derived from materials provided by CGTextures (http://www.cgtextures.com/). The original materials are the property of CGTextures or its contributors. Special permission has been granted by CGTextures to distribute these derived textures as CC-BY-SA. (This has no effect on the standard licensing of CGTextures materials, or on any other work derived from them.)
+
+All CGTextures materials have been altered from their original form. To access original super-high resolution CGTextures materials, please visit http://www.cgtextures.com/ .
+The Monsoon Trail — Model review
+Horse, lion and tiger models, skins, tack, mane, tail and animations
+Original artwork by Wildfire Games, http://www.wildfiregames.com/
+Source https://github.com/0ad/0ad/tree/master/binaries/data/mods/public/art
+License http://creativecommons.org/licenses/by-sa/3.0/
+The adapted assets in field/horse.pack, field/tiger.pack and field/lion.pack
+and their embedded copies in game.js remain CC BY-SA 3.0. Changes consist
+of surface subdivision, normal generation, skin weights, UV conversion,
+animation channel conversion, texture compression, tint and rescaling.
+The included files may be copied, modified and redistributed under these terms.
+Wildfire Games does not endorse this project.

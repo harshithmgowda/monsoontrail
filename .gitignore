@@ -28,3 +28,8 @@ assets/motion.glb
 /*.jpg
 /*.png
 *.log
+
+# Private local review copies and optional model conversion inputs
+/Model-Review/
+/Rendering-Review/
+/raw/

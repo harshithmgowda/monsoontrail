@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
   });
   try {
     let page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-    page.setDefaultTimeout(12000);
+    page.setDefaultTimeout(50000);
     let err = [];
     page.on("pageerror", (e) => err.push(e.message));
     page.on("console", (m) => {

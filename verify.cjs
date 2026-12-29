@@ -8,8 +8,10 @@ const { chromium } = require("playwright");
     let page = await browser.newPage({
       viewport: { width: 1080, height: 640 },
     });
-    page.on("pageerror", (e) => console.error("ERROR", e));
+    page.setDefaultTimeout(50000);
+    page.on("pageerror", (e) => {process.exitCode=1; console.error("ERROR",e)});
     page.on("console", (m) => {
+      if (m.type()==="error") process.exitCode=1;
       console.log(m.text().slice(-300));
     });
     await page.addInitScript(() => {

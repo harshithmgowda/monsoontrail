@@ -1,0 +1,36 @@
+# Asset credits
+
+- Quaternius, [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html), Standard release, CC0 1.0. Male and female humanoid rigs, eyebrow, eye and skin textures, hair and beard. The original license is included in preview/characters.txt. Textures were compressed to WebP. The game adapts the rig, garment shape, fabric shader, accessories, hair color and animation.
+- Quaternius, [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html), Standard release, CC0 1.0. Selected clips from UAL1_Standard.glb were converted to skeleton tracks with pack.cjs. [CC0 dedication](https://creativecommons.org/publicdomain/zero/1.0/).
+- Downloaded from the [Atelier redistribution mirror](https://github.com/WaviestSun/atelier-packs). The downloaded SHA-256 values matched its published list.
+  - Universal-Base-Characters-Standard.zip, release packs-2, fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40
+  - UAL1_Standard.glb, release characters-1, 69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997
+- Three.js including GLTFLoader, SkeletonUtils, Water, HDRLoader, BufferGeometryUtils, FXAA and other post-processing modules, MIT license in preview/three.txt.
+- Cinzel from Fontsource, SIL Open Font License in preview/font.txt.
+- Legacy artwork from this project includes an OpenAI ImageGen title illustration used during loading and in menu panels, texture sheets and the distant sky and mountain panorama. The scenery in the playable area is rendered in 3D.
+- Original game logic, narrative, settlement and landscape construction, other wildlife, vessel, attached clothing, equipment, procedural weather and Web Audio effects. No assets from Red Dead Redemption 2.
+
+## Rendering review
+
+- The face models come from [Avatar Studio](https://github.com/memoriesrohit/avatar-studio/tree/main/models), based on [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox). MIT terms and attribution are included in preview/rocketbox.txt. Arjun Smart, Priya Casual, Daniel Formal and Aisha Formal were processed to keep head geometry and selected expressions. These are attached to the existing character rigs. The rest of those avatar outfits and bodies are omitted.
+- The embedded Meshopt decoder uses the MIT license. See preview/meshopt.txt.
+- All Poly Haven data below is available under the [CC0 license](https://polyhaven.com/license). The photos and scans have been resized, recompressed or adapted for real-time use. The game bundles their runtime versions locally.
+
+| Use | Poly Haven sources |
+| --- | --- |
+| Stone and timber | [Old Sandstone 02](https://polyhaven.com/a/old_sandstone_02), [Weathered Brown Planks](https://polyhaven.com/a/weathered_brown_planks) |
+| Village surfaces | [Worn Plaster Wall](https://polyhaven.com/a/worn_plaster_wall), [Clay Roof Tiles](https://polyhaven.com/a/clay_roof_tiles) |
+| Ground | [Brown Mud Leaves 01](https://polyhaven.com/a/brown_mud_leaves_01), [Forest Ground 04](https://polyhaven.com/a/forest_ground_04) |
+| Rocks and foliage | [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01), [Fern 02](https://polyhaven.com/a/fern_02), [Island Tree 01](https://polyhaven.com/a/island_tree_01) including a modified leaf atlas |
+| Lighting and reflections | [Kloofendal 48d Partly Cloudy Pure Sky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) |
+
+The architecture maps in field/opt use diff for base color, nor for OpenGL normals and rough for packed occlusion, roughness and metalness. The renderer reads the red and green channels for occlusion and roughness. The head, fern, tree and mossy rock .pack files are binary glTF assets with Meshopt compression and WebP images. The 3D shrine figure, textile treatments and depth-based shading pass are built in the game source. The supplied reference screenshots are excluded from the game.
+
+
+## Marwari horse and big cats
+
+The Marwari, tiger and lion models, skins, tack, hair and animations are adapted from [Wildfire Games](http://www.wildfiregames.com/) and its [public art repository](https://github.com/0ad/0ad/tree/master/binaries/data/mods/public/art). The original artwork and adaptations are licensed under [CC BY-SA 3.0](http://creativecommons.org/licenses/by-sa/3.0/). See the [original art notice](https://github.com/0ad/0ad/blob/master/binaries/data/mods/public/art/LICENSE.txt) included with the adaptation notice in preview/wildfire.txt. Retain these credits and share-alike terms when distributing the adapted art.
+
+The adapted horse.pack, tiger.pack and lion.pack files are binary glTF with embedded JPEG and PNG textures and skeletal animation. The converter reads the source COLLADA files, refines the main surfaces, recomputes normals, normalizes up to four joint weights and converts motion to glTF channels. The game scales and tints the animals, blends the clips and follows the terrain. The horse uses the Marwari shape with the bay coat, black mane and tail, head straps and Mauryan blanket. The lion is a generic male lion used for the game's Asiatic lion role. Source paths relative to the art repository appear in animal-sources.txt. To optionally regenerate the animal packs with rigs.py, put the listed upstream files in raw/ and replace path separators in their names with double underscores. The converter needs NumPy, Pillow and SciPy. The raw downloads are unnecessary for the normal game build.
+
+[Rock Face 03](https://polyhaven.com/a/rock_face_03) by Poly Haven supplies the new cliff color, OpenGL normal and packed occlusion and roughness maps in field/opt. [CC0 license](https://polyhaven.com/license). Original temple relief geometry, shader and riding pose logic are in adventure.js.
