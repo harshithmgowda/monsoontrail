@@ -86,6 +86,7 @@ export const MISSIONS = [
     reward: { silver: 20, honor: 10, item: "Raghav's Sealed Letter" },
     collectible: "Letter from the Monsoon Road",
     cutscene: {
+      video: "cutscenes/01_prologue_letter.mp4",
       eyebrow: "PROLOGUE · WESTERN GHATS",
       line: "Years after Raghav vanished charting an ancient trade route, a quiet stranger rides into Veer’s village beneath gathering monsoon clouds.",
       cam: [-21, 5.2, 10.5, -29, 2.0, -1],
@@ -132,6 +133,7 @@ export const MISSIONS = [
     reward: { silver: 35, honor: 15, item: "Traveller's Provisions" },
     collectible: "Elder's Sea Blessing",
     cutscene: {
+      video: "cutscenes/02_leaving_village.mp4",
       eyebrow: "CHAPTER I · FINALE",
       line: "With his father’s journal strapped beneath his cloak, Veer steps past the village lanterns onto the wet road toward Malabar.",
       cam: [-18, 4.8, 8.8, -32, 1.8, 0],
@@ -156,6 +158,7 @@ export const MISSIONS = [
     reward: { silver: 30, honor: 10 },
     collectible: "Harbour Sounding Chart",
     cutscene: {
+      video: "cutscenes/03_malabar_arrival.mp4",
       eyebrow: "CHAPTER II · SECRETS OF MALABAR",
       line: "Salt air carries the scent of pepper and teakwood across the Malabar surf. Every sail here hides a whisper of an older maritime pact.",
       cam: [-46, 6.2, 12, -32, 1.5, 0],
@@ -232,6 +235,7 @@ export const MISSIONS = [
     reward: { silver: 35, honor: 12 },
     collectible: "Ghat Trail Sketch",
     cutscene: {
+      video: "cutscenes/04_sahyadri_waterfall.mp4",
       eyebrow: "CHAPTER III · WHISPERS OF THE SAHYADRI",
       line: "Emerald ridges swallow the western horizon. Here the monsoon feeds the rivers—and shelters secrets older than the crown.",
       cam: [24, 6.4, 10, 36.8, 5.5, -18],
@@ -304,6 +308,7 @@ export const MISSIONS = [
     reward: { silver: 45, honor: 15 },
     collectible: "Royal Road Rubbing",
     cutscene: {
+      video: "cutscenes/05_vijayanagara_gates.mp4",
       eyebrow: "CHAPTER IV · THE LOST KINGDOM",
       line: "Carved sandstone towers catch the late monsoon sun. Here every pillar remembers the caravans that crossed from sea to palace.",
       cam: [68, 6.2, 11, 96, 8.0, 0],
@@ -324,6 +329,12 @@ export const MISSIONS = [
     spawn: { x: 72, z: 0, yaw: 1.57 },
     reward: { silver: 50, honor: 16 },
     collectible: "Temple Chronicle",
+    cutscene: {
+      video: "cutscenes/05b_temple_sanctum.mp4",
+      eyebrow: "CHAPTER IV · THE INNER SANCTUM",
+      line: "Sunlight pours through the ancient bronze doors onto rows of flickering brass lamps—marking the path Raghav walked years before.",
+      cam: [78, 5.0, 6.0, 96, 3.0, 0],
+    },
     objectives: [
       { id: "c4m2_talk", type: "talk", text: "Speak with historian Revati", x: 64, z: 0, r: 5.5, npc: "Revati", dialogue: "revati_ch4", label: "Revati" },
       { id: "c4m2_pillar", type: "inspect", text: "Study the inscribed temple colonnade pillar", x: 86, z: 5.2, r: 4.5, label: "Inscribed Pillar", noteTitle: "Pillar Inscription", noteText: "“When tide meets river and sun strikes the eastern hill, the three charts point beyond the crown walls.”" },
@@ -391,6 +402,7 @@ export const MISSIONS = [
     reward: { silver: 85, honor: 24 },
     collectible: "Raghav's Final Testament",
     cutscene: {
+      video: "cutscenes/06_ending_guardian.mp4",
       eyebrow: "CHAPTER V · THE FORGOTTEN SANCTUARY",
       line: "High above the clouds, stone braziers flicker gently around the quiet archive where Raghav hid his life’s work.",
       cam: [318, 12, -202, 310, 4, -220],
@@ -828,13 +840,87 @@ export function createStoryEngine(api) {
     }, 680);
   }
 
-  // ---- Cinematic In-Engine 3D Cutscene ----
+  // ---- Cinematic Cutscene Player (Streams lazy-loaded MP4 with automatic 3D camera fallback!) ----
+  function ensureCutCss() {
+    if (document.getElementById("cutVideoCss")) return;
+    const st = document.createElement("style");
+    st.id = "cutVideoCss";
+    st.textContent = `
+      #cutVideo{position:fixed;inset:0;z-index:28;background:#000;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .4s ease}
+      #cutVideo.on{opacity:1}
+      #cutVideo video{width:100%;height:100%;object-fit:cover;background:#000}
+      #cutVideo .cvBarTop,#cutVideo .cvBarBot{position:fixed;left:0;right:0;height:8.5vh;background:#000;z-index:29;pointer-events:none}
+      #cutVideo .cvBarTop{top:0}
+      #cutVideo .cvBarBot{bottom:0}
+      #cutVideo .cvCap{position:fixed;left:50%;bottom:10.5vh;transform:translateX(-50%);width:min(900px,90vw);text-align:center;z-index:30;pointer-events:none;text-shadow:0 2px 12px #000,0 0 24px #000c}
+      #cutVideo .cvCap small{display:block;font:bold 11px Arial;letter-spacing:.26em;text-transform:uppercase;color:#f3cb72;margin-bottom:6px}
+      #cutVideo .cvCap p{margin:0;font:clamp(15px,2.2vw,22px)/1.45 Georgia;color:#fff4da}
+      #cutVideo .cvSkip{position:fixed;top:2.4vh;right:2.6vw;z-index:31;margin:0;padding:8px 16px;background:rgba(16,10,8,.76);border:1px solid #e6ba6499;border-radius:99px;color:#ffe6aa;font:11px Arial;letter-spacing:.18em;text-transform:uppercase;cursor:pointer}
+      #cutVideo .cvSkip:hover{background:rgba(124,36,22,.88);border-color:#ffd980;color:#fff}
+    `;
+    document.head.appendChild(st);
+  }
+  function closeCutVideo() {
+    const ov = document.getElementById("cutVideo");
+    if (!ov) return;
+    ov.classList.remove("on");
+    const vid = ov.querySelector("video");
+    if (vid) {
+      vid.onerror = null;
+      vid.onended = null;
+      try { vid.pause(); vid.removeAttribute("src"); vid.load(); } catch {}
+    }
+    setTimeout(() => { if (!ov.classList.contains("on")) ov.remove(); }, 380);
+  }
   function playCutscene(cfg, onDone) {
     if (!cfg) return onDone?.();
+    try { document.exitPointerLock?.(); } catch {}
+    const hud = document.getElementById("hud");
+    const vl = document.getElementById("veil");
+    if (hud) hud.hidden = true;
+    if (vl) vl.hidden = true;
+    if (cfg.video) {
+      ensureCutCss();
+      const prev = document.getElementById("cutVideo");
+      if (prev) prev.remove();
+      const ov = document.createElement("div");
+      ov.id = "cutVideo";
+      ov.innerHTML = `<div class="cvBarTop"></div><video playsinline autoplay preload="auto"></video><div class="cvBarBot"></div><div class="cvCap"><small>${cfg.eyebrow || "THE MONSOON TRAIL"}</small><p>${cfg.line || ""}</p></div><button class="cvSkip" type="button">Skip Cutscene (Space)</button>`;
+      document.body.appendChild(ov);
+      const vid = ov.querySelector("video");
+      const skipBtn = ov.querySelector(".cvSkip");
+      activeCutscene = { ...cfg, isVideo: true, start: getTime(), dur: 30, onDone };
+      setCut?.(activeCutscene);
+      requestAnimationFrame(() => ov.classList.add("on"));
+      skipBtn.onclick = skipCutscene;
+      vid.onended = skipCutscene;
+      const fallback3D = () => {
+        if (!activeCutscene || !activeCutscene.isVideo) return;
+        closeCutVideo();
+        activeCutscene = { ...cfg, isVideo: false, start: getTime(), dur: cfg.dur || 5.2, onDone };
+        const film = document.getElementById("film");
+        if (film) {
+          film.hidden = false;
+          film.innerHTML = `<small>${cfg.eyebrow || "THE MONSOON TRAIL"}</small><p>${cfg.line || ""}</p><small>Space · Skip cutscene</small>`;
+        }
+        setCut?.(activeCutscene);
+      };
+      vid.onerror = fallback3D;
+      vid.src = cfg.video;
+      vid.play().catch((err) => {
+        if (!activeCutscene || !activeCutscene.isVideo) return;
+        if (err && err.name === "AbortError") return;
+        // If browser blocks unmuted autoplay after loader delay, retry muted smoothly
+        vid.muted = true;
+        vid.play().catch((e2) => {
+          if (e2 && e2.name === "AbortError") return;
+          fallback3D();
+        });
+      });
+      return;
+    }
     activeCutscene = { ...cfg, start: getTime(), dur: cfg.dur || 5.2, onDone };
     const film = document.getElementById("film");
-    const hud = document.getElementById("hud");
-    if (hud) hud.hidden = true;
     if (film) {
       film.hidden = false;
       film.innerHTML = `<small>${cfg.eyebrow || "THE MONSOON TRAIL"}</small><p>${cfg.line || ""}</p><small>Space · Skip cutscene</small>`;
@@ -845,6 +931,7 @@ export function createStoryEngine(api) {
     if (!activeCutscene) return;
     const cb = activeCutscene.onDone;
     activeCutscene = null;
+    closeCutVideo();
     const film = document.getElementById("film");
     const hud = document.getElementById("hud");
     if (film) film.hidden = true;
@@ -1018,14 +1105,14 @@ export function createStoryEngine(api) {
         closeStoryOverlay();
         completeMissionObjective("c5_m3", "c5m3_decide");
         const endings = {
-          guardian: { title: "The Guardian Ending", line: "“The sanctuary stays quiet beneath the monsoon mist. By dawn, only trusted pilots and keepers know the path among the peaks.”" },
-          scholar: { title: "The Scholar Ending", line: "“Within a single season, copies reach Malabar harbours, forest hamlets, and Vijayanagara scholars. Raghav’s chart belongs to every traveller.”" },
-          wanderer: { title: "The Wanderer Ending", line: "“Veer folds the unified chart beside his father’s brass compass and rides east beyond the trade route—where new maps wait to be drawn.”" },
+          guardian: { video: "cutscenes/06_ending_guardian.mp4", title: "The Guardian Ending", line: "“The sanctuary stays quiet beneath the monsoon mist. By dawn, only trusted pilots and keepers know the path among the peaks.”" },
+          scholar: { video: "cutscenes/07_ending_scholar.mp4", title: "The Scholar Ending", line: "“Within a single season, copies reach Malabar harbours, forest hamlets, and Vijayanagara scholars. Raghav’s chart belongs to every traveller.”" },
+          wanderer: { video: "cutscenes/08_ending_wanderer.mp4", title: "The Wanderer Ending", line: "“Veer folds the unified chart beside his father’s brass compass and rides east beyond the trade route—where new maps wait to be drawn.”" },
         };
         const chosen = endings[key];
         unlockAchievement("echoes_of_bharat");
         playCutscene(
-          { eyebrow: chosen.title.toUpperCase() + " · HONOR " + p.honor, line: chosen.line, cam: [324, 16, -196, 310, 5, -220], dur: 6.5 },
+          { video: chosen.video, eyebrow: chosen.title.toUpperCase() + " · HONOR " + p.honor, line: chosen.line, cam: [324, 16, -196, 310, 5, -220], dur: 6.5 },
           () => {
             const eov = getStoryOverlay();
             eov.hidden = false;
@@ -1161,8 +1248,9 @@ export function createStoryEngine(api) {
     }
     if (devendraMesh && devendraMesh.visible && devendraMesh.pose) devendraMesh.pose(t, 0, false);
 
-    // Cutscene camera override
+    // Cutscene camera override (only when playing fallback 3D cutscene, not MP4 video overlay)
     if (activeCutscene) {
+      if (activeCutscene.isVideo) return;
       const u = (t - activeCutscene.start) / activeCutscene.dur;
       if (u >= 1) return skipCutscene();
       const [cx, cy, cz, lx, ly, lz] = activeCutscene.cam;

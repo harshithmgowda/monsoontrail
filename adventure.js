@@ -8866,7 +8866,7 @@ onkeyup = (e) => {
   }
 };
 onblur = () => {
-  if (active) pause();
+  if (active && !storyEngine?.isCutsceneActive()) pause();
 };
 quality = prefs.quality ?? 2;
 vol = prefs.vol ?? 0.45;
