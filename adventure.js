@@ -5,8 +5,9 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
 import { createExpansion, extraCamps, extraLanes, extraSeaLanes } from "./systems/expansion.js";
+import { createStoryEngine, validateStory } from "./systems/story.js";
 let pipeline, contactPass, aa, sharpPass;
-let expansion, houseRoofs = [], fallMist = [], fallRainbow = null, boatSpeed = 0, boatYawVel = 0, horseSpeed = 0, horseBank = 0, horseTurnVel = 0, hitStop = 0, mouseDown = false, blocking = false, dodgeTimer = 0, dodgeAng = 0, shieldMesh, rippleRing, boatWake, splashTick = 0;
+let expansion, storyEngine, saveKey = "trail1", houseRoofs = [], fallMist = [], fallRainbow = null, boatSpeed = 0, boatYawVel = 0, horseSpeed = 0, horseBank = 0, horseTurnVel = 0, hitStop = 0, mouseDown = false, blocking = false, dodgeTimer = 0, dodgeAng = 0, shieldMesh, rippleRing, boatWake, splashTick = 0;
 const LOAD_TIPS = [
   "Hold Right Click to aim precisely (ADS) — headshots deal critical damage with the bow.",
   "Hold X or B to raise your brass-rimmed dhal shield and block 75% of incoming damage.",
@@ -2868,40 +2869,36 @@ function weatherTick(h, swim, sail) {
 }
 
 function pause() {
+  if (storyEngine?.isCutsceneActive()) storyEngine.skipCutscene();
   if (cut) skip();
+  storyEngine?.closeOverlay();
   save();
   panel("The Monsoon Trail", "<small>JOURNEY PAUSED</small>", null);
   $("veil").className = "paused";
+  const curM = storyEngine?.getActiveHudMission();
   for (let [title, f] of [
     ["Resume", close],
-    ["Map", atlas],
-    ["Missions", () => expansion?.missionsMenu(pause)],
-    ["Help", () => controls(pause)],
-    ["Progress", progress],
-    ["Character", character],
-    ["Inventory", inventory],
-    ["Save slots", slots],
-    ["Journal", story],
-    [
-      "Credits",
-      () =>
-        panel(
-          "Credits",
-          "<p>Wildfire Games · Horse, tiger and lion · CC BY-SA 3.0 (wildfire.txt)<br>Microsoft Rocketbox via Avatar Studio · MIT<br>Poly Haven (clay_roof_tiles, worn_plaster_wall, old_sandstone_02, weathered_brown_planks, terrain & foliage) · CC0 · Meshoptimizer · MIT<br>Quaternius · Character rigs & motion · CC0<br>Three.js · MIT<br>Cinzel · SIL OFL<br>Original illustration and texture sheets · OpenAI ImageGen</p>",
-          pause,
-        ),
-    ],
-    [
-      "New Game",
-      () => {
-        panel("Replace autosave?", "<p>Manual slots are preserved.</p>", null);
-        button("Start over", () => start(false));
-        button("Cancel", pause);
-      },
-    ],
-    [document.fullscreenElement ? "Exit Fullscreen" : "Fullscreen", () => { toggleFull(); close(); }],
+    [curM ? "Current Mission · " + curM.title : "Current Mission", () => storyEngine ? storyEngine.openJournal("missions") : expansion?.missionsMenu(pause)],
+    ["Story Chapters", () => storyEngine?.openChapters()],
+    ["Journal", () => storyEngine?.openJournal("story")],
+    ["World Map", atlas],
+    ["Achievements", () => storyEngine?.openAchievements()],
+    ["Photo Mode (P)", () => { close(); storyEngine?.togglePhotoMode(); }],
+    ["Side Quests & Tools", () => {
+      panel("Side Quests & Tools", "<small>EXPLORATION EXTRAS</small>", pause);
+      for (let [t2, fn2] of [
+        ["Side Quests (10)", () => expansion?.missionsMenu(pause)],
+        ["Inventory", inventory],
+        ["Character", character],
+        ["Progress", progress],
+        ["Save Slots", slots],
+        ["Controls", () => controls(pause)],
+        [document.fullscreenElement ? "Exit Fullscreen" : "Fullscreen", () => { toggleFull(); close(); }],
+      ]) button(t2, fn2);
+    }],
     ["Settings", () => settings(pause)],
-    ["Save & exit", menu],
+    ["Restart Checkpoint", () => { close(); storyEngine?.restartCheckpoint(); }],
+    ["Return to Main Menu", () => { save(); menu(); }],
   ])
     button(title, f);
 }
@@ -3627,7 +3624,7 @@ function cinema() {
     focus = null;
     save();
   }
-  if (!cut) return;
+  if (!cut || !cut.t) return;
   hero.visible = true;
   let u = (time - cut.start) / 5.4;
   if (u >= 1) return skip();
@@ -3777,8 +3774,18 @@ const fresh = () => ({
   raceBest: 0,
   mState: {},
 });
-const save = () =>
-  (localStorage.trail1 = JSON.stringify({ ...p, yaw, time, pin, weapon }));
+const safeLoad = (key) => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    return obj && typeof obj === "object" ? obj : null;
+  } catch { return null; }
+};
+const save = () => {
+  if (!p) return;
+  try { localStorage.setItem(saveKey, JSON.stringify({ ...p, yaw, time, pin, weapon })); } catch {}
+};
 function button(title, fn, parent = document.querySelector("article")) {
   let b = document.createElement("button");
   b.textContent = title;
@@ -3834,44 +3841,74 @@ function panel(title, body = "", back = close) {
 }
 function menu() {
   active = false;
+  storyEngine?.closeOverlay();
   $("cover").classList.add("rendered");
   $("cover").hidden = false;
   $("hud").hidden = true;
   close();
   let box = $("buttons");
   box.innerHTML = "";
-  let saved = !!localStorage.trail1;
-  if (saved) button("Continue", () => start(true), box);
-  button(
-    "New Game",
-    () => {
-      if (saved) {
-        panel(
-          "Begin again?",
-          "<p>This replaces your current journey.</p>",
-          null,
-        );
-        button("Start over", () => start(false));
-        button("Cancel", close);
-      } else start(false);
-    },
-    box,
-  );
-  if (!saved) {
-    let b = button("Continue", () => {}, box);
-    b.disabled = true;
-    b.title = "Begin a new game to create a save";
-  }
+  let saved = !!safeLoad("trail1");
+  const ensureEngine = () => {
+    if (!renderer) start(saved, true);
+    else if (!p?.story) start(saved, true);
+  };
+  const contBtn = button("Continue Story", () => {
+    saveKey = "trail1";
+    start(true);
+    const st = storyEngine?.ensure().story;
+    if (st?.activeMissionId) storyEngine.syncBeacons();
+    else if (st && st.completedMissions.length < 18) storyEngine?.openChapters();
+  }, box);
+  if (!saved) { contBtn.disabled = true; contBtn.title = "Begin a new story to create a save"; }
+
+  button("New Story", () => {
+    saveKey = "trail1";
+    const begin = () => {
+      start(false);
+      storyEngine?.startMission("c1_m1");
+    };
+    if (saved) {
+      panel("Begin a new story?", "<p>This replaces your current story autosave. Free Roam progress is kept separate.</p>", null);
+      button("Start Chapter I", begin);
+      button("Cancel", close);
+    } else begin();
+  }, box);
+
+  button("Story Chapters", () => {
+    saveKey = "trail1";
+    ensureEngine();
+    storyEngine?.openChapters();
+  }, box);
+
+  button("Free Roam", () => {
+    saveKey = "trail1_freeroam";
+    const hasFr = !!safeLoad("trail1_freeroam");
+    start(hasFr);
+    const st = storyEngine?.ensure().story;
+    if (st) { st.mode = "freeroam"; st.activeMissionId = null; }
+    storyEngine?.clearBeacons();
+    say("Free Roam · Explore freely · P Photo Mode · J Journal");
+  }, box);
+
+  button("Demo Experience", () => {
+    saveKey = "trail1_demo";
+    start(false);
+    storyEngine?.startMission("c1_m1", { demo: true });
+  }, box);
+
+  button("Achievements", () => {
+    saveKey = "trail1";
+    ensureEngine();
+    storyEngine?.openAchievements();
+  }, box);
+
   button("Settings", () => settings(close), box);
-  button("Controls", () => controls(close), box);
-  const fullMenuBtn = button(
-    document.fullscreenElement || document.webkitFullscreenElement
-      ? "Exit Fullscreen"
-      : "Fullscreen",
-    toggleFull,
-    box,
-  );
-  fullMenuBtn.id = "menuFull";
+  button("Credits", () => panel(
+    "Credits",
+    "<p><b>The Monsoon Trail: Echoes of Bharat</b><br>Original Story Mode, Chapters, Journal, Dialogue & Mission Engine<br><br>Wildfire Games · Horse, tiger and lion · CC BY-SA 3.0<br>Microsoft Rocketbox via Avatar Studio · MIT<br>Poly Haven (terrain, stone, wood, plaster, foliage) · CC0<br>Quaternius · Character rigs & motion · CC0<br>Three.js · MIT · Cinzel · SIL OFL</p>",
+    close,
+  ), box);
 }
 function controls(back) {
   panel(
@@ -7134,6 +7171,40 @@ function world() {
     damagePlayer,
   });
   expansion.buildWorld();
+  storyEngine = createStoryEngine({
+    T, scene, group, floor, height, dist, say, panel, button, close, save,
+    honor, chime, tone, person,
+    getP: () => p,
+    setFocus: (f) => { focus = f; },
+    setPin: (v) => { pin = v; lastRoute = ""; },
+    getTime: () => time,
+    getCam: () => cam,
+    setCut: (v) => { cut = v; },
+    setMode: (m) => { p.mode = m; },
+    isActive: () => active,
+    openSettings: () => settings(close),
+    openWorldMap: atlas,
+    openPause: pause,
+    returnToMenu: menu,
+    openSideQuests: () => expansion?.missionsMenu(close),
+    resumeIfInGame: () => {
+      if ($("cover").hidden && $("veil").hidden) {
+        active = true;
+        $("hud").hidden = false;
+      }
+    },
+    toggleFull,
+    getActors: () => actors,
+    getResidentByName: (nm) => residents.find((r) => r.name === nm),
+    setHeroTransform: (hx, hz, hyaw) => {
+      p.x = hx; p.z = hz; yaw = hyaw;
+      hero.position.set(hx, floor(hx, hz), hz);
+      hero.rotation.y = PI - hyaw;
+      eyeSmooth = -100;
+    },
+    getGameState: () => ({ active, quality, saveKey }),
+    onJournalOpen: () => {},
+  });
   let drops = [];
   for (let i = 0; i < 950; i++) {
     let x = R() * 36 - 18,
@@ -7501,8 +7572,9 @@ function start(resume, demo = false) {
     hp: 100,
     silver: 0,
     arrows: 16,
-    ...(resume ? JSON.parse(localStorage.trail1) : fresh()),
+    ...(resume ? (safeLoad(saveKey) || fresh()) : fresh()),
   };
+  p.story = validateStory(p.story);
   yaw = p.yaw ?? -PI / 2;
   time = p.time || 0;
   pin = null;
@@ -7566,6 +7638,7 @@ function start(resume, demo = false) {
   boatSpeed = boatYawVel = horseSpeed = horseBank = horseTurnVel = hitStop = dodgeTimer = 0;
   blocking = mouseDown = false;
   expansion?.resetRun();
+  storyEngine?.resetStory();
   $("cover").hidden = true;
   $("hud").hidden = false;
   close();
@@ -8174,6 +8247,7 @@ function loop(now) {
     hr.g.visible = !inside;
   }
   expansion?.tick(dt);
+  storyEngine?.tick(dt);
   if ($("bounty")) {
     const bVal = p.bounty || 0;
     $("bounty").hidden = bVal <= 0;
@@ -8193,12 +8267,13 @@ function loop(now) {
         Math.round(dist(goal, p)) +
         " m</div>"
       : "");
-  if (!p.vault)
-    $("objective").innerHTML =
-      "<small>" +
-      regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] +
-      "</small>" +
-      (pin ? "Custom marker" : objective());
+  if (!p.vault) {
+    const sm = storyEngine?.getActiveHudMission();
+    const unread = p.story?.journalUnread ? " · 📜" : "";
+    $("objective").innerHTML = sm
+      ? "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + unread + "</small>" + sm.title + "<div style='font:12px Georgia;color:#e8d8b6;margin-top:2px'>" + sm.obj + "</div>"
+      : "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + unread + "</small>" + (pin ? "Custom marker" : objective());
+  }
   $("hint").textContent = focus ? "E   ·   " + focus[0] : "";
   $("help").textContent =
     (ride
@@ -8212,7 +8287,7 @@ function loop(now) {
             : blocking
               ? "Shield Blocking"
               : "WASD Move · Shift Sprint · X Block · G Dodge") +
-    " · J Missions · M Map · Tab Bag · Esc Pause";
+    " · J Journal · P Photo · M Map · Tab Bag · Esc Pause";
   weatherTick(h, swim, sail);
   let eyeY = swim ? max(1.05, h + 1.85) : h + (keys.control ? 0.99 : 1.42);
   eyeSmooth =
@@ -8668,6 +8743,15 @@ onkeydown = (e) => {
   let k = e.key.toLowerCase();
   if (active && [" ", "tab", "control"].includes(k)) e.preventDefault?.();
   if (e.repeat) return;
+  if (storyEngine?.isCutsceneActive() && active) {
+    if (k === " ") storyEngine.skipCutscene();
+    if (k === "escape") pause();
+    return;
+  }
+  if (storyEngine?.isOverlayOpen()) {
+    if (k === "escape" || k === "j") storyEngine.closeOverlay();
+    return;
+  }
   if (cut && active) {
     if (k === " ") skip();
     if (k === "escape") pause();
@@ -8681,6 +8765,8 @@ onkeydown = (e) => {
       close();
     return;
   }
+  if (k === "p") { storyEngine?.togglePhotoMode(); return; }
+  if (storyEngine?.isPhotoMode()) { if (k === "escape") storyEngine.togglePhotoMode(); return; }
   if (k === "escape") return pause();
   if (wheel) return;
   keys[k] = 1;
@@ -8715,7 +8801,7 @@ onkeydown = (e) => {
     p.arrows = 16;
     say("Quiver replenished");
   }
-  if (k === "j") expansion?.missionsMenu(close);
+  if (k === "j") storyEngine ? storyEngine.openJournal("story") : expansion?.missionsMenu(close);
   if (k === "g" && p.mode === "foot" && !cut && dodgeTimer <= 0 && stamina >= 18) {
     stamina -= 18;
     dodgeTimer = 0.42;
