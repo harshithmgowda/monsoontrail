@@ -2719,6 +2719,7 @@ function pause() {
         button("Cancel", pause);
       },
     ],
+    [document.fullscreenElement ? "Exit Fullscreen" : "Fullscreen", () => { toggleFull(); close(); }],
     ["Settings", () => settings(pause)],
     ["Save & exit", menu],
   ])
@@ -4213,10 +4214,15 @@ $("sound").onclick = () => {
   audio();
   volume(vol ? 0 : 0.45);
 };
-$("full").onclick = () =>
-  document.fullscreenElement
-    ? document.exitFullscreen()
-    : document.documentElement.requestFullscreen();
+function toggleFull() {
+  const el = document.documentElement;
+  const isFull = document.fullscreenElement || document.webkitFullscreenElement;
+  try {
+    if (isFull) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+    else (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {});
+  } catch {}
+}
+$("full").onclick = toggleFull;
 
 const group = (parent = scene, x = 0, y = 0, z = 0) => {
   let o = new T.Group();
@@ -8122,6 +8128,16 @@ onblur = () => {
 };
 quality = prefs.quality ?? 1;
 vol = prefs.vol ?? 0.45;
+const hudFull = button("⛶", toggleFull, $("tools"));
+hudFull.id = "hudFull";
+hudFull.title = "Toggle fullscreen";
+hudFull.setAttribute("aria-label", "Toggle fullscreen");
+document.addEventListener("fullscreenchange", () => {
+  const isFull = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  hudFull.textContent = isFull ? "⤓" : "⛶";
+  $("full").title = isFull ? "Exit fullscreen" : "Enter fullscreen";
+  $("full").setAttribute("aria-label", isFull ? "Exit fullscreen" : "Enter fullscreen");
+});
 button("Ⅱ", pause, $("tools"));
 $("buttons").textContent = "Loading journey…";
 loadPeople().catch((e) => {
