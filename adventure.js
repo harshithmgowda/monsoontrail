@@ -4569,26 +4569,86 @@ function person(color) {
     }
     mesh(band, new T.OctahedronGeometry(0.017), goldTrim, 0, 0.008, 0.079);
   }
-  // GPU vertex-shader fluttering cape (zero CPU computeVertexNormals overhead!)
+  // GPU vertex-shader fluttering crimson-gold royal cape (matches loading_art.jpg & loading_art_2.jpg!)
   const uCape = { value: new T.Vector3(0, 0, 0) };
-  const capeMat = new T.MeshStandardMaterial({
+  let capeOpts = {
     color: 0xbc3211,
     map: getWeave(),
-    roughness: 0.82,
+    roughness: 0.72,
     side: T.DoubleSide,
-  });
+  };
+  if (player) {
+    // Organic flared silk cape texture with vertical folds, subtle royal border & alpha-trimmed edges (zero stiff rectangle!)
+    const cc = document.createElement("canvas"); cc.width = 256; cc.height = 256;
+    const ca = cc.getContext("2d");
+    ca.clearRect(0, 0, 256, 256);
+    ca.save();
+    ca.beginPath();
+    ca.moveTo(74, 0);
+    ca.lineTo(182, 0);
+    ca.quadraticCurveTo(212, 130, 244, 244);
+    ca.quadraticCurveTo(192, 232, 168, 252);
+    ca.quadraticCurveTo(128, 238, 88, 252);
+    ca.quadraticCurveTo(64, 232, 12, 244);
+    ca.quadraticCurveTo(44, 130, 74, 0);
+    ca.closePath();
+    ca.clip();
+    const gSilk = ca.createLinearGradient(0, 0, 256, 0);
+    gSilk.addColorStop(0, "#751610");
+    gSilk.addColorStop(0.22, "#ae2616");
+    gSilk.addColorStop(0.38, "#6e130c");
+    gSilk.addColorStop(0.54, "#be2e1a");
+    gSilk.addColorStop(0.7, "#6e130c");
+    gSilk.addColorStop(0.86, "#aa2415");
+    gSilk.addColorStop(1, "#66120c");
+    ca.fillStyle = gSilk; ca.fillRect(0, 0, 256, 256);
+    // Warm golden embroidered trim running right along the hem & side edges
+    ca.strokeStyle = "#e6b450"; ca.lineWidth = 7;
+    ca.beginPath();
+    ca.moveTo(14, 236); ca.quadraticCurveTo(66, 224, 88, 244);
+    ca.quadraticCurveTo(128, 230, 168, 244); ca.quadraticCurveTo(190, 224, 242, 236);
+    ca.stroke();
+    ca.lineWidth = 3;
+    for (let mx = 46; mx <= 210; mx += 41) {
+      ca.beginPath(); ca.arc(mx, 212, 6, 0, PI * 2); ca.stroke();
+    }
+    ca.restore();
+    const cTex = new T.CanvasTexture(cc); cTex.colorSpace = T.SRGBColorSpace;
+    const ec = document.createElement("canvas"); ec.width = 256; ec.height = 256;
+    const ea = ec.getContext("2d");
+    ea.fillStyle = "#000"; ea.fillRect(0, 0, 256, 256);
+    ea.strokeStyle = "#7a5216"; ea.lineWidth = 6;
+    ea.beginPath();
+    ea.moveTo(14, 236); ea.quadraticCurveTo(66, 224, 88, 244);
+    ea.quadraticCurveTo(128, 230, 168, 244); ea.quadraticCurveTo(190, 224, 242, 236);
+    ea.stroke();
+    const eTex = new T.CanvasTexture(ec); eTex.colorSpace = T.SRGBColorSpace;
+    capeOpts = {
+      color: 0xffffff,
+      map: cTex,
+      alphaTest: 0.25,
+      transparent: true,
+      emissive: 0xffffff,
+      emissiveMap: eTex,
+      emissiveIntensity: 0.28,
+      roughness: 0.72,
+      metalness: 0.1,
+      side: T.DoubleSide,
+    };
+  }
+  const capeMat = new T.MeshStandardMaterial(capeOpts);
   capeMat.onBeforeCompile = (sh) => {
     sh.uniforms.uCape = uCape;
     sh.vertexShader =
       "uniform vec3 uCape;\n" +
       sh.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\n float vC=clamp(-position.y,0.,1.); float spd=uCape.y; float rd=uCape.z; float tC=uCape.x; transformed.z-=vC*(.12+spd*.36+rd*.34)+.028*vC*sin(tC*(3.6+spd*3.)+position.y*7.5+position.x*11.); transformed.x+=vC*.09*sin(tC*2.7+position.y*4.);",
+        "#include <begin_vertex>\n float vC=clamp(-position.y,0.,1.2); float spd=uCape.y; float rd=uCape.z; float tC=uCape.x; transformed.z-=vC*(.18+spd*.44+rd*.44)+.065*vC*sin(tC*(3.9+spd*3.2)+position.y*6.2+position.x*9.); transformed.x+=vC*(.12*sin(tC*2.9+position.y*4.2)+rd*.09*sin(tC*1.9)); transformed.y+=rd*.14*vC*vC; transformed.z+=.03*vC*cos(position.x*14.);",
       );
   };
   let cape = mesh(
     wrap,
-    new T.PlaneGeometry(0.28, 0.92, 8, 16).translate(0.06, -0.46, -0.145),
+    new T.PlaneGeometry(player ? 0.62 : 0.28, player ? 1.08 : 0.92, 16, 22).translate(player ? 0.03 : 0.06, player ? -0.54 : -0.46, player ? -0.22 : -0.145),
     capeMat,
     0,
     0,
@@ -5673,6 +5733,17 @@ function world() {
       ball(a, gold, 0, 17.2, k * 0.9, 0.5, 1.21, 0.5);
     const isMainTemple = x === 96 && z === 0;
     if (isMainTemple) {
+      // Glowing carved temple gopuram oil-lamp (diya) niches matching loading_art.jpg!
+      const diyaMat = new T.MeshBasicMaterial({ color: 0xffd27a });
+      const towerGlow = new T.PointLight(0xffa43c, 26, 36, 1.45);
+      towerGlow.position.set(x - 6.8 * w, y + 8.5 * w, z);
+      scene.add(towerGlow);
+      for (let [dh, dSpread] of [[4.6, 3.6], [7.2, 3.1], [9.8, 2.5], [12.4, 1.9], [14.8, 1.3]]) {
+        for (let ds of [-1, 0, 1]) {
+          const flame = ball(a, diyaMat, -3.55 + dh * 0.08, dh, ds * dSpread, 0.24, 0.34, 0.24);
+          flame.castShadow = false;
+        }
+      }
       // Dark stone-framed doorway jambs & lintel (carved arch opening into golden garbhagriha sanctum!)
       for (let s of [-1, 1]) {
         box(a, 0x97653b, -4.91, 2, 1.67 * s, 0.65, 4.7, 0.48);
@@ -6218,16 +6289,19 @@ function world() {
   gra.fillRect(0, 0, 128, 256);
   const grTex = new T.CanvasTexture(grTexC);
   for (let [rx, rz, rw, rh] of [
-    [56, -7, 8, 24],
-    [64, -8, 10, 26],
-    [74, -6, 9, 24],
-    [12, -8, 9, 24],
-    [-28, -5, 8, 22],
+    [56, -7, 9, 28],
+    [64, -8, 11, 30],
+    [74, -6, 10, 26],
+    [84, -4, 9, 26],
+    [12, -8, 10, 26],
+    [-28, -5, 9, 24],
+    [260, -8, 12, 30],
+    [648, -8, 12, 30],
   ]) {
     const gm = new T.MeshBasicMaterial({
       map: grTex,
       transparent: true,
-      opacity: 0.09,
+      opacity: 0.135,
       depthWrite: false,
       side: T.DoubleSide,
       blending: T.AdditiveBlending,
@@ -6237,6 +6311,28 @@ function world() {
     ray.rotation.set(0.18, 0.35, -0.58);
     scene.add(ray);
     godRays.push(ray);
+  }
+  // Low drifting golden monsoon valley mist ribbons (depth atmosphere like loading_art_2.jpg!)
+  const mistC = document.createElement("canvas"); mistC.width = 256; mistC.height = 128;
+  const mCtx = mistC.getContext("2d");
+  const mGrad = mCtx.createRadialGradient(128, 64, 8, 128, 64, 122);
+  mGrad.addColorStop(0, "rgba(255,232,196,0.34)");
+  mGrad.addColorStop(0.55, "rgba(220,218,205,0.14)");
+  mGrad.addColorStop(1, "rgba(200,210,205,0)");
+  mCtx.fillStyle = mGrad; mCtx.fillRect(0, 0, 256, 128);
+  const mistTex = new T.CanvasTexture(mistC);
+  for (let [mx, mz, mw, mh, myOff] of [
+    [48, -28, 68, 18, 5], [92, -32, 74, 22, 7], [-55, 42, 78, 20, 4],
+    [22, 36, 70, 18, 6], [280, -34, 96, 26, 8], [670, -40, 110, 28, 9],
+  ]) {
+    const mm = new T.Mesh(
+      new T.PlaneGeometry(mw, mh),
+      new T.MeshBasicMaterial({ map: mistTex, transparent: true, opacity: 0.42, depthWrite: false, side: T.DoubleSide }),
+    );
+    mm.position.set(mx, height(mx, mz) + myOff, mz);
+    mm.rotation.y = 0.25;
+    scene.add(mm);
+    godRays.push(mm);
   }
 
   for (let i = 0; i < 5; i++) {
@@ -6435,8 +6531,8 @@ function world() {
     mesh(scene, geom, mat, 0, 0, 0);
   });
   hero = person(0x187079);
-  // Sleek grounded protagonist silhouette matching reference images: crimson scabbard + quiver + shoulder baldric (no stiff flat cape!)
-  hero.cape.visible = false;
+  // Iconic flowing crimson-gold royal cape matching loading_art.jpg & loading_art_2.jpg!
+  hero.cape.visible = true;
   const scabMat = new T.MeshStandardMaterial({
     color: 0x652716,
     map: getWeave(),
@@ -6928,9 +7024,13 @@ function opening(now) {
     3.4 + 0.2 * sin(a * 0.7),
   );
   cam.lookAt(59.6, y + 2.3, -0.6);
-  sky.intensity = 0.89;
-  sun.intensity = 3.9;
-  sun.position.set(78, 24, -22);
+  // Dramatic golden-hour sunrise vs cool monsoon slate-teal contrast matching loading_art.jpg!
+  sky.color.setHex(0xb4d0d2);
+  sky.groundColor.setHex(0x4c3f2b);
+  sky.intensity = 0.96;
+  sun.color.setHex(0xffd082);
+  sun.intensity = 4.35;
+  sun.position.set(82, 22, -20);
   sun.target.position.set(60, 2, -1);
   stars.position.copy(cam.position);
   rain.visible = false;
@@ -6939,9 +7039,11 @@ function opening(now) {
   water.visible = true;
   water.material.uniforms.t.value = time;
   water.material.uniforms.light.value = 1;
-  scene.fog.color.set(0xcda879);
-  scene.fog.density = 0.011;
+  scene.fog.color.set(0xd2a973);
+  scene.fog.density = 0.0115;
   wetWind.value = time;
+  hero.cape.visible = true;
+  if (hero.cape.userData?.uCape) hero.cape.userData.uCape.value.set(time * 1.4, 0.55, 1.0);
   if (dustMotes) {
     dustMotes.visible = true;
     dustMotes.position.set(60, 0, -1);
@@ -7363,7 +7465,8 @@ function loop(now) {
     hero.applyFeetSlope?.(-0.32 * slope);
   }
   horse.cloth.material.color.set(p.tint);
-  hero.cape.material.color.set(p.tint);
+  // Keep custom embroidered cape colors radiant instead of overwriting with flat solid tint
+  if (!hero.cape.material.emissiveMap) hero.cape.material.color.set(p.tint);
   if (hero.scabbardMat) hero.scabbardMat.color.set(p.tint).multiplyScalar(0.29);
   horse.pose(ride && v > 0.0001 ? speed : 0);
   if (ride) {

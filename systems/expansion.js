@@ -123,17 +123,44 @@ export function createExpansion(api) {
     return p;
   }
 
-  // ---- Helper: build curved palm or banana cluster ----
-  function addPalm(parent, x, y, z, h = 7) {
-    const barkMat = new T.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.9 });
-    const leafMat = new T.MeshStandardMaterial({ color: 0x3b6e2e, roughness: 0.72, side: T.DoubleSide });
-    const lean = sin(x * 0.3 + z * 0.2) * 0.55;
-    tube(parent, barkMat, 0.2, [[x, y, z], [x + lean * 0.4, y + h * 0.5, z], [x + lean, y + h, z]]);
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * PI * 2;
-      const frond = new T.Mesh(new T.PlaneGeometry(0.9, 3.2), leafMat);
-      frond.position.set(x + lean + sin(a) * 1.3, y + h - 0.15, z + cos(a) * 1.3);
-      frond.rotation.set(0.85, a, 0, "YXZ");
+  // ---- Helper: realistic arching coconut palm frond texture + banana cluster ----
+  let _frondMat = null;
+  function getFrondMat() {
+    if (_frondMat) return _frondMat;
+    const fc = document.createElement("canvas"); fc.width = 128; fc.height = 256;
+    const fa = fc.getContext("2d");
+    fa.clearRect(0, 0, 128, 256);
+    fa.strokeStyle = "#3f6e27"; fa.lineWidth = 6;
+    fa.beginPath(); fa.moveTo(64, 256); fa.lineTo(64, 14); fa.stroke();
+    for (let y = 24; y < 236; y += 11) {
+      const span = 56 * Math.sin(((y - 12) / 236) * PI);
+      fa.strokeStyle = y % 22 ? "#2f6422" : "#447c2b";
+      fa.lineWidth = 6.5;
+      fa.beginPath(); fa.moveTo(64, y); fa.quadraticCurveTo(64 - span * 0.6, y - 6, 64 - span, y + 10); fa.stroke();
+      fa.beginPath(); fa.moveTo(64, y); fa.quadraticCurveTo(64 + span * 0.6, y - 6, 64 + span, y + 10); fa.stroke();
+    }
+    const ft = new T.CanvasTexture(fc); ft.colorSpace = T.SRGBColorSpace;
+    _frondMat = new T.MeshStandardMaterial({ map: ft, alphaTest: 0.25, roughness: 0.72, side: T.DoubleSide });
+    return _frondMat;
+  }
+  function addPalm(parent, x, y, z, h = 7.5) {
+    const barkMat = new T.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.92 });
+    const leafMat = getFrondMat();
+    const lean = sin(x * 0.3 + z * 0.2) * 0.85;
+    tube(parent, barkMat, 0.21, [[x, y - 0.3, z], [x + lean * 0.45, y + h * 0.52, z], [x + lean, y + h, z]]);
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * PI * 2 + (x * 0.17);
+      const fg = new T.PlaneGeometry(1.35, 3.8, 1, 5);
+      const fp = fg.attributes.position;
+      for (let vi = 0; vi < fp.count; vi++) {
+        const py = fp.getY(vi);
+        const f = (py + 1.9) / 3.8; // 0 = trunk crown, 1 = drooping tip
+        fp.setZ(vi, f * f * 1.45);
+      }
+      fg.computeVertexNormals();
+      const frond = new T.Mesh(fg, leafMat);
+      frond.position.set(x + lean + sin(a) * 1.55, y + h + 0.12 - (k % 2) * 0.16, z + cos(a) * 1.55);
+      frond.rotation.set(k % 3 === 0 ? 1.32 : 1.58, a, 0, "YXZ");
       parent.add(frond);
     }
   }
@@ -284,7 +311,8 @@ export function createExpansion(api) {
     rTex.wrapS = T.RepeatWrapping; rTex.repeat.set(22, 1); rTex.colorSpace = T.SRGBColorSpace;
     const hwMat = new T.MeshStandardMaterial({
       map: rTex,
-      roughness: 0.94,
+      roughness: 0.42,
+      metalness: 0.16,
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
@@ -309,6 +337,81 @@ export function createExpansion(api) {
     const hwRibbon = new T.Mesh(hwGeo, hwMat);
     hwRibbon.receiveShadow = true;
     scene.add(hwRibbon);
+
+    // Reflective rainwater puddles & mossy laterite stone curbs along straight Royal Highway (loading_art.jpg!)
+    const pudC = document.createElement("canvas"); pudC.width = pudC.height = 128;
+    const pa = pudC.getContext("2d");
+    const pg = pa.createRadialGradient(64, 64, 6, 64, 64, 58);
+    pg.addColorStop(0, "rgba(255,255,255,0.92)");
+    pg.addColorStop(0.55, "rgba(255,255,255,0.45)");
+    pg.addColorStop(1, "rgba(255,255,255,0)");
+    pa.fillStyle = pg; pa.fillRect(0, 0, 128, 128);
+    const pudTex = new T.CanvasTexture(pudC);
+    const hwPudMat = new T.MeshStandardMaterial({
+      color: 0xbaa88c,
+      alphaMap: pudTex,
+      transparent: true,
+      opacity: 0.46,
+      roughness: 0.08,
+      metalness: 0.42,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+    });
+    for (let px = 175; px <= 1040; px += 38) {
+      const pz = sin(px * 0.13) * 2.1;
+      const pm = new T.Mesh(new T.PlaneGeometry(3.8 + (px % 2), 1.8 + (px % 2) * 0.4).rotateX(-PI / 2), hwPudMat);
+      pm.position.set(px, height(px, pz) + 0.08, pz);
+      pm.rotation.y = sin(px * 0.09) * 0.45;
+      scene.add(pm);
+    }
+    const curbMat = new T.MeshStandardMaterial({ color: 0x6e4430, ...(tex.stone || {}), roughness: 0.9 });
+    for (let cx = 165; cx <= 1020; cx += 42) {
+      for (let side of [-1, 1]) {
+        const cz = side * 5.45;
+        const cy = height(cx, cz);
+        box(scene, curbMat, cx, cy + 0.12, cz, 2.2, 0.36, 0.55);
+      }
+    }
+
+    // Lush botanical roadside flora (palms, banana groves, layered crossed fern shrubs & mossy boulders — NO round ball bushes!)
+    const hibMat = new T.MeshBasicMaterial({ color: 0xd93025, side: T.DoubleSide });
+    const mossRockMat = new T.MeshStandardMaterial({ color: 0x565a44, roughness: 0.94 });
+    const floraGroup = group(scene);
+    const shrubMat = getFrondMat();
+    function addHibiscus(x, z) {
+      const y = height(x, z);
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * PI * 2 + x * 0.3;
+        const leaf = new T.Mesh(new T.PlaneGeometry(1.15, 1.35), shrubMat);
+        leaf.position.set(x + cos(a) * 0.32, y + 0.42, z + sin(a) * 0.32);
+        leaf.rotation.set(0.68, a, 0, "YXZ");
+        floraGroup.add(leaf);
+      }
+      for (let k = 0; k < 3; k++) {
+        const a = k * 2.1 + x;
+        const bloom = new T.Mesh(new T.CircleGeometry(0.11, 7), hibMat);
+        bloom.position.set(x + cos(a) * 0.42, y + 0.56 + (k % 2) * 0.14, z + sin(a) * 0.4);
+        bloom.rotation.set(-0.6, a, 0);
+        floraGroup.add(bloom);
+      }
+    }
+    // Also keep roadside boulders out of camera arc (z = ±11.5)
+    for (let fx = 165; fx <= 1040; fx += 44) {
+      for (let side of [-1, 1]) {
+        const fz = side * (11.2 + (fx % 6));
+        if (abs(fx - 360) < 34 || abs(fx - 680) < 38 || abs(fx - 1020) < 38) continue;
+        if ((fx + side) % 2 === 0) addPalm(floraGroup, fx, height(fx, fz), fz, 7.6 + (fx % 4));
+        else addBanana(floraGroup, fx, height(fx, fz), fz);
+        addHibiscus(fx + 5, side * 9.8);
+        ball(floraGroup, mossRockMat, fx - 5, height(fx - 5, side * 11.4) + 0.14, side * 11.4, 1.0, 0.42, 0.8);
+      }
+    }
+    // Lush palms & hibiscus framing Fishing Village, Hidden River Settlement & Royal Palace approaches!
+    for (let [lx, lz] of [[-78, 114], [-74, 134], [-92, 112], [-252, 276], [-268, 278], [-246, 304], [992, -11], [992, 11], [646, -12], [646, 12]]) {
+      addPalm(floraGroup, lx, height(lx, lz), lz, 8.2);
+      addHibiscus(lx + 2.4, lz + 1.8);
+    }
 
     // Highway stone milestones every 100 m along the straight Royal Highway (east!)
     for (let mx = 160; mx <= 1360; mx += 100) {
@@ -419,6 +522,12 @@ export function createExpansion(api) {
         box(scene, stoneM, cx + 24, cy + 5, cz + s * 8.5, 5.2, 10, 5.2);
       }
       box(scene, stoneM, cx - 24, cy + 9.2, cz, 4.4, 2.2, 14);
+      // Warm oil-lamp braziers lighting the monumental Vijayanagara Capital gate!
+      for (let s of [-1, 1]) {
+        pole(scene, stoneM, cx - 26.8, cy + 1.1, cz + s * 6.0, 0.55, 2.2, 0.55);
+        ball(scene, fireMat, cx - 26.8, cy + 2.4, cz + s * 6.0, 0.34, 0.44, 0.34);
+        const capL = new T.PointLight(0xffa438, 16, 22, 1.5); capL.position.set(cx - 26.8, cy + 2.9, cz + s * 6.0); scene.add(capL);
+      }
       // Colonnaded royal boulevard
       for (let i = -2; i <= 2; i++) for (let s of [-1, 1]) {
         pole(scene, stoneM, cx + i * 9, cy + 3.2, cz + s * 8.5, 0.8, 6.4, 0.8);
