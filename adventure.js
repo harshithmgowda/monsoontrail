@@ -6517,7 +6517,7 @@ function resize() {
   renderer.toneMapping =
     prefs.grade === 0 ? T.NoToneMapping : T.ACESFilmicToneMapping;
   renderer.domElement.style.filter =
-    prefs.grade === 2 ? "contrast(1.025) saturate(1.1)" : "saturate(1.1)";
+    prefs.grade === 2 ? "contrast(1.025) saturate(1.18)" : "saturate(1.18)";
   for (let t of [...textures, ...Object.values(archTex).flatMap(Object.values)])
     if (t.anisotropy !== prefs.surface) {
       t.anisotropy = prefs.surface;
