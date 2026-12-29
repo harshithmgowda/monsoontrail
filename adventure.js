@@ -4,7 +4,9 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
-let pipeline, contactPass, aa;
+import { createExpansion, extraCamps, extraLanes, extraSeaLanes } from "./systems/expansion.js";
+let pipeline, contactPass, aa, sharpPass;
+let expansion, boatSpeed = 0, boatYawVel = 0, horseSpeed = 0, horseBank = 0, blocking = false, dodgeTimer = 0, dodgeAng = 0, shieldMesh, rippleRing, boatWake, splashTick = 0;
 function present() {
   if (prefs.grade !== 2) return renderer.render(scene, cam);
   if (!pipeline) {
@@ -69,12 +71,42 @@ function present() {
     pipeline.addPass(new OutputPass());
     aa = new ShaderPass(FXAAShader);
     pipeline.addPass(aa);
+    // Browser-compatible Contrast-Adaptive Sharpening (CAS) — NOT native DLSS.
+    sharpPass = new ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null },
+        resolution: { value: new T.Vector2(1 / 1280, 1 / 720) },
+        amount: { value: 0.34 },
+      },
+      vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}",
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform vec2 resolution;
+        uniform float amount;
+        varying vec2 vUv;
+        void main(){
+          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          vec3 n = texture2D(tDiffuse, vUv + vec2(0., resolution.y)).rgb;
+          vec3 s = texture2D(tDiffuse, vUv - vec2(0., resolution.y)).rgb;
+          vec3 e = texture2D(tDiffuse, vUv + vec2(resolution.x, 0.)).rgb;
+          vec3 w = texture2D(tDiffuse, vUv - vec2(resolution.x, 0.)).rgb;
+          vec3 mn = min(c, min(min(n, s), min(e, w)));
+          vec3 mx = max(c, max(max(n, s), max(e, w)));
+          float contrast = clamp(1.0 - max(mx.r - mn.r, max(mx.g - mn.g, mx.b - mn.b)), 0.0, 1.0);
+          vec3 blur = (n + s + e + w) * 0.25;
+          vec3 outC = clamp(c + (c - blur) * amount * contrast, 0.0, 1.0);
+          gl_FragColor = vec4(outC, 1.0);
+        }`,
+    });
+    pipeline.addPass(sharpPass);
   }
   let buf = pipeline.readBuffer;
   contactPass.uniforms.zTex.value = buf.depthTexture;
   contactPass.uniforms.invProj.value.copy(cam.projectionMatrixInverse);
   contactPass.uniforms.pixel.value.set(1 / buf.width, 1 / buf.height);
   aa.uniforms.resolution.value.copy(contactPass.uniforms.pixel.value);
+  sharpPass.uniforms.resolution.value.copy(contactPass.uniforms.pixel.value);
+  sharpPass.uniforms.amount.value = [0.18, 0.28, 0.36, 0.42][quality] ?? 0.32;
   pipeline.render();
 }
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
@@ -1427,11 +1459,24 @@ function atlas() {
         24,
         p.visited.includes(a2.id) ? "#1f6e5c" : "#b8431e",
       );
-      label(a2.name, a2.x, a2.z - 18 / k, k < 1 ? 15 : 17);
+      const majorHubs = [8, 9, 10, 11, 13, 14, 15, 17, 18, 19, 20, 26, 27, 28, 30];
+      if (k >= 0.85 || majorHubs.includes(a2.id)) {
+        const yOff = a2.id === 26 ? 26 : a2.id === 27 ? -24 : a2.id === 28 ? 26 : -18;
+        label(a2.name, a2.x, a2.z + yOff / k, k < 1 ? 14 : 17);
+      }
     }
     for (let [i, t] of [p.horse, p.boat].entries()) {
       label("●", t.x, t.z, 24, "#186893");
       if (k >= 8) label(i ? "Boat" : "Horse", t.x, t.z + 20 / k);
+    }
+    if (expansion) {
+      const mk = expansion.getMapMarkers();
+      for (const b of mk.boats) label("⚓", b.x, b.z, 19, "#0c5e7d");
+      for (const f of mk.fish) if (k >= 1.2) label("≈", f.x, f.z + 5 / k, 15, "#197e99");
+      for (const cs of mk.campsites) if (k >= 1.2) label("▲", cs.x, cs.z, 14, "#d97706");
+      for (const ch of mk.chests) if (k >= 1.5) label("▪", ch.x, ch.z, 16, "#b45309");
+      for (const en of mk.enemies) label("●", en.x, en.z, 18, en.isGuard ? "#1d4ed8" : "#dc2626");
+      for (const ob of mk.objects) label("◎", ob.x, ob.z, 22, "#eab308");
     }
     if (pin) label("✕", pin.x, pin.z + 9 / k, 31, "#ab2412");
     a.save();
@@ -1535,7 +1580,18 @@ function progress() {
       p.found.length +
       " / 6<br>Travel destinations · " +
       p.visited.length +
-      " / 21<br>Ivory Fort archive · " +
+      " / " + camps.length +
+      "<br>Story missions · " +
+      Object.values(p.missions || {}).filter((v) => v === 2).length +
+      " / 10<br>Treasure chests · " +
+      (p.chests?.length || 0) +
+      " / 5<br>Villagers rescued · " +
+      (p.rescued || 0) +
+      " · Fish caught · " +
+      (p.fishCaught || 0) +
+      "<br>Active bounty · " +
+      (p.bounty || 0) +
+      "<br>Ivory Fort archive · " +
       (p.cipher ? "Solved" : "Unopened") +
       "<br>Silver · " +
       p.silver +
@@ -1902,26 +1958,9 @@ function predatorsTick(dt) {
           }
         } else if (time > pr.strike) {
           pr.strike = time + 1.65;
-          p.hp = max(0, p.hp - (p.mode === "horse" ? 9 : 14));
-          hitShake = 0.95;
           roarSfx(pr.kind === "lion");
-          say(
-            (pr.kind === "tiger" ? "Tiger" : "Lion") +
-              " lunge · " +
-              p.hp +
-              " vitality",
-          );
-          if (!p.hp) {
-            p.x = -26;
-            p.z = 0;
-            p.mode = "foot";
-            p.hp = 100;
-            pr.x = pr.hx;
-            pr.z = pr.hz;
-            pr.alert = false;
-            save();
-            say("Travelers carried you back to Port market");
-          }
+          damagePlayer(p.mode === "horse" ? 9 : 14, (pr.kind === "tiger" ? "Tiger" : "Lion") + " lunge");
+          if (p.hp === 100) { pr.x = pr.hx; pr.z = pr.hz; pr.alert = false; }
         }
       }
     } else {
@@ -2128,7 +2167,31 @@ function neighbors() {
   ruins();
   for (let [name, color, x, z, goalX, goalZ, line] of [
     ...camps
-      .slice(8)
+      .slice(21)
+      .map((a, i) => [
+        ["Kuttan", "Sarasu", "Madhavan", "Chellan", "Bhim", "Padma", "Vikram", "Surya", "Devika", "Raghav", "Bala", "Nandini"][i],
+        i % 2 ? 0x3f6152 : 0x8f4e28,
+        a.x + (a.id === 23 ? -5 : 4),
+        a.z + (a.id >= 25 && a.id <= 28 ? 10.5 : 4),
+        a.x + (a.id === 23 ? 5 : -4),
+        a.z + (a.id >= 25 && a.id <= 28 ? 10.5 : -4),
+        [
+          "The sea tide brings silver sardines before dawn. Walk west to the pier if you wish to fish.",
+          "Shade grows sweeter beneath the coconut palms and banana leaves along this lane.",
+          "Few captains know the hidden estuary passage. Follow the lamps east to our jetty.",
+          "From here the boats ride the broad river down toward the southern crossings.",
+          "Our rice paddies shine like mirrors after the rains. The Royal Highway runs straight east to the capital.",
+          "Welcome to Vijayanagara. The stepped kalyani tank holds water through the driest summer.",
+          "Beyond these crimson domes lies the seat of the royal court. Mind your honor before the guards.",
+          "Spice caravans travel day and night along the eastern highway from dawn till dusk.",
+          "Cold winds cut through the mountain pass. Watch the ridges for Ghat bandits.",
+          "The Hill Fortress overlooks every valley north of the capital.",
+          "Keep your blade ready — raiders gather behind those timber palisades.",
+          "During the lantern festival our prayers rise across the entire valley.",
+        ][i],
+      ]),
+    ...camps
+      .slice(8, 21)
       .map((a, i) => [
         [
           "Giri",
@@ -2312,10 +2375,24 @@ function community(dt) {
   for (let a of residents) {
     let d = dist(a, p),
       o = a.o;
-    if (d > 50 || p.vault) {
+    if (d > 55 || p.vault) {
       o.visible = false;
       continue;
     }
+    if (a.dead) {
+      o.visible = true;
+      o.rotation.x = 1.48;
+      o.position.set(a.x, floor(a.x, a.z) + 0.14, a.z);
+      continue;
+    }
+    if (a.state === "Fleeing" && time < (a.fleeUntil || 0)) {
+      o.visible = true;
+      o.position.set(a.x, floor(a.x, a.z), a.z);
+      o.talking = false;
+      o.pose(time, 0.96, false);
+      continue;
+    }
+    o.rotation.x = 0;
     let rest = night > 0.55 || rainfall > 0.52,
       target = rest || a.returning ? a.home : a.work;
     let gap = dist(a, target),
@@ -2323,7 +2400,7 @@ function community(dt) {
     if (d < 2.4) {
       a.state = "Talking";
       o.rotation.y = atan2(p.x - a.x, p.z - a.z);
-      if (!focus && p.mode === "foot")
+      if (!focus && p.mode === "foot" && !blocking)
         focus = ["Speak to " + a.name, () => greet(a)];
     } else if (gap < 0.32 || a.wait > time) {
       a.state = rest
@@ -2568,6 +2645,7 @@ function pause() {
   for (let [title, f] of [
     ["Resume", close],
     ["Map", atlas],
+    ["Missions", () => expansion?.missionsMenu(pause)],
     ["Help", () => controls(pause)],
     ["Progress", progress],
     ["Character", character],
@@ -2875,10 +2953,39 @@ function spawnHitSparks(pos, color = 0xffcb66) {
   scene.add(pts);
   slashVfx.push({ pts, vels, life: 0.36, max: 0.36 });
 }
+function damagePlayer(dmg, label = "Strike") {
+  if (dodgeTimer > 0) {
+    say("Dodged!");
+    return;
+  }
+  let actual = dmg;
+  if (blocking && p.mode !== "boat") {
+    actual = max(1, Math.floor(dmg * 0.25));
+    hitShake = 0.25;
+    spawnHitSparks(hero.position, 0xffd566);
+    sfxWeapon(1);
+    say("Blocked! · -" + actual + " vitality");
+  } else {
+    hitShake = max(hitShake, 0.72);
+    tone(65, 0.35);
+  }
+  p.hp = max(0, p.hp - actual);
+  if (!blocking) say(label + " · " + p.hp + " vitality");
+  if (!p.hp) {
+    p.x = p.x > 40 ? 57 : -26;
+    p.z = 0;
+    p.mode = "foot";
+    p.hp = 100;
+    blocking = false;
+    dodgeTimer = 0;
+    save();
+    say("Travelers carried you to safety");
+  }
+}
 function findTarget(range) {
   let candidate = null,
     score = 999;
-  const pool = [...marks, ...foes, ...predators.filter((pr) => pr.hp > 0)];
+  const pool = [...marks, ...foes, ...predators.filter((pr) => pr.hp > 0), ...(expansion ? expansion.getCombatTargets() : [])];
   const proj = new V(),
     camDir = new V();
   cam.getWorldDirection(camDir);
@@ -2965,7 +3072,13 @@ function attack() {
       a.o.position,
       crit ? 0xffe866 : a.isPred || a.hp ? 0xff7043 : 0xffe082,
     );
-    if (a.isPred) {
+    if (a.isRes && expansion) {
+      expansion.hitResident(a._resident, dmg);
+      return;
+    } else if (a.alive !== undefined && expansion) {
+      expansion.hitCustomEnemy(a, dmg);
+      return;
+    } else if (a.isPred) {
       a.hp -= dmg;
       a.stun = time + 0.6;
       a.alert = true;
@@ -3154,17 +3267,7 @@ function adventure(dt) {
         }
       } else if (time > (a.strike || 0)) {
         a.strike = time + 1.55;
-        p.hp = max(0, p.hp - 9);
-        tone(65, 0.4);
-        say("Raider strike · " + p.hp + " vitality");
-        if (!p.hp) {
-          p.x = 57;
-          p.z = 0;
-          p.mode = "foot";
-          p.hp = 100;
-          save();
-          say("Revati’s guards brought you to safety");
-        }
+        damagePlayer(9, "Raider strike");
       }
     }
     a.o.hand.rotation.x = time > (a.strike || 0) - 1.22 ? -0.4 : -1.6;
@@ -3409,6 +3512,14 @@ const fresh = () => ({
   horse: { x: -22, z: 2 },
   boat: { x: -44, z: 0 },
   energy: 100,
+  missions: {},
+  killedNpcs: [],
+  bounty: 0,
+  chests: [],
+  rescued: 0,
+  fishCaught: 0,
+  raceBest: 0,
+  mState: {},
 });
 const save = () =>
   (localStorage.trail1 = JSON.stringify({ ...p, yaw, time, pin, weapon }));
@@ -3501,7 +3612,7 @@ function menu() {
 function controls(back) {
   panel(
     "Controls",
-    "<p>W A S D &nbsp; Move relative to camera<br>Shift &nbsp; Sprint or gallop · C &nbsp; Walk<br>Mouse or ← → &nbsp; Turn camera · ↑ ↓ &nbsp; Tilt<br>1 Bow · 2 Talwar · 3 Spear<br>Space · Jump or skip scene · Ctrl · Crouch<br>Q hold · Equipment · Wheel · Cycle<br>Right click hold · Aim · F / Left click · Attack · V · Camera<br>H · Call horse · Tab · Inventory · R &nbsp; Craft arrows<br>E &nbsp; Talk, inspect, mount or dismount<br>M &nbsp; Map · I &nbsp; Inventory · Esc &nbsp; Pause</p><p>Follow the gold diamond. Swim in deep water or board the sailboat at the beach. Ride the horse along the eastern road. Progress saves automatically on this device.</p>",
+    "<p>W A S D &nbsp; Move · Boat: W/S thrust/reverse, A/D rudder steer<br>Shift &nbsp; Sprint, gallop or fast-swim · C &nbsp; Walk<br>Mouse or ← → &nbsp; Turn camera · ↑ ↓ &nbsp; Tilt<br>1 Bow · 2 Talwar · 3 Spear · X/B hold · Shield block · G · Dodge roll<br>Space · Jump or skip scene · Ctrl · Crouch<br>Q hold / Mouse wheel · Equipment radial wheel<br>Right click hold · Aim (ADS) · F / Left click · Attack · V · Camera<br>J · Story Missions (10) · H · Call horse · R · Craft arrows<br>E · Talk, fish, rest at fire, open chest, board/dock boat, mount/dismount<br>M · World Map · I / Tab · Satchel · Esc · Pause</p><p>Travel straight east along the Royal Highway from King’s Bridge through Agricultural Village, Vijayanagara Capital, and the Royal Palace, or sail south and west to Fishing Village and the Hidden River Settlement. Progress saves automatically on this device.</p>",
     back,
   );
 }
@@ -4837,13 +4948,14 @@ const camps = [
   [-610, 430, "Conch haven"],
   [-1310, -340, "Pearl island"],
   [-1450, 1240, "Beacon isle"],
-].map(([x, z, name], id) => ({ x, z, name, id }));
+].map(([x, z, name], id) => ({ x, z, name, id })).concat(extraCamps);
 const seaLanes = [
   [-40, 0, -610, 430],
   [-610, 430, -1450, 1240],
   [-40, 0, -1310, -340],
   [-1310, -340, -610, 430],
   [-1310, -340, -1450, 1240],
+  ...extraSeaLanes,
 ];
 const lanes = [
   [116, -48, 310, -220],
@@ -4866,6 +4978,7 @@ const lanes = [
   [220, 450, 310, -220],
   [12, 63, 220, 450],
   [116, -48, 122, 31],
+  ...extraLanes,
   ...seaLanes,
 ];
 function trailDist(x, z) {
@@ -4882,10 +4995,13 @@ function wild(x, z) {
   let shore = x + 40 + 108 * sin(z * 0.009) + 42 * cos(z * 0.023);
   if (x < 0) {
     for (let i = 18; i < camps.length; i++) {
+      if (i > 20 && i !== 23) continue;
       let a = camps[i];
+      const rad = i === 23 ? 38 : 143;
+      const wob = i === 23 ? 6 : 22;
       shore = max(
         shore,
-        143 + 22 * cos(z * 0.061) - Math.sqrt((x - a.x) ** 2 + (z - a.z) ** 2),
+        rad + wob * cos(z * 0.061) - Math.sqrt((x - a.x) ** 2 + (z - a.z) ** 2),
       );
     }
   }
@@ -4902,20 +5018,35 @@ function wild(x, z) {
     h = min(h, (hypot(x - 714, z - 264) - 106 + 13 * sin(z * 0.043)) * 0.34);
   return max(-7, h);
 }
-for (let a of camps.slice(8)) a.h = max(wild(a.x, a.z), a.id === 8 ? 23 : 4);
+for (let a of camps.slice(8)) {
+  if (a.id === 23) a.h = 4.2;
+  else if (a.id === 21) a.h = max(wild(a.x, a.z), 2.8);
+  else if (a.id === 24) a.h = max(min(wild(a.x, a.z), 6.2), 4.0);
+  else if (a.id >= 25 && a.id <= 28) a.h = 5.2;
+  else a.h = max(wild(a.x, a.z), a.id === 8 ? 23 : 4);
+}
 function height(x, z) {
   let edge = max(abs(x) - 144, abs(z) - 96);
   if (edge <= 0) return heart(x, z);
   let h = wild(x, z);
+  // Smooth straight East-West Royal Highway grading outside core heart(x,z)
+  if (x > 120 && x < 1480 && abs(z) < 34) {
+    const hwBlend = clamp((34 - abs(z)) / 20, 0, 1) * clamp((1480 - x) / 60, 0, 1) * clamp((x - 120) / 40, 0, 1);
+    const hwY = 5.2 + 0.65 * sin(x * 0.004);
+    h = T.MathUtils.lerp(h, hwY, hwBlend * hwBlend * (3 - 2 * hwBlend));
+  }
+  if (edge < 80) h = T.MathUtils.lerp(heart(x, z), h, edge / 80);
   for (let a of camps.slice(8)) {
-    if (abs(x - a.x) > 50 || abs(z - a.z) > 50) continue;
+    const rMax = a.id === 21 ? 22 : a.id === 23 ? 32 : 50;
+    const rSpan = a.id === 21 ? 10 : a.id === 23 ? 14 : 23;
+    if (abs(x - a.x) > rMax || abs(z - a.z) > rMax) continue;
     h = T.MathUtils.lerp(
       h,
       a.h,
-      clamp((50 - hypot(x - a.x, z - a.z)) / 23, 0, 1),
+      clamp((rMax - hypot(x - a.x, z - a.z)) / rSpan, 0, 1),
     );
   }
-  return edge < 80 ? T.MathUtils.lerp(heart(x, z), h, edge / 80) : h;
+  return h;
 }
 const chunks = new Map(),
   roadsides = [],
@@ -4944,7 +5075,7 @@ function regionTile(i, j) {
     pos.setY(k, h);
     uv.setXY(k, X / 288, -Z / 196);
     c.push(
-      h > 0.3 ? clamp((6.8 - trailDist(X, Z)) * 0.45, 0, 1) : 0,
+      h > 0.3 ? clamp((8.2 - trailDist(X, Z)) * 0.42, 0, 1) : 0,
       0.75 + rand() * 0.29,
       clamp(1 - h * 0.44, 0, 1),
     );
@@ -4971,8 +5102,8 @@ function regionTile(i, j) {
       Y = height(X, Z);
     if (
       Y < 1 ||
-      trailDist(X, Z) < 3 ||
-      near.some((a) => hypot(a.x - X, a.z - Z) < 25)
+      trailDist(X, Z) < 7.5 ||
+      near.some((a) => hypot(a.x - X, a.z - Z) < (a.id >= 21 ? 30 : 25))
     )
       continue;
     let dense = 0.5 + 0.33 * sin(X * 0.023) + 0.32 * cos(Z * 0.039);
@@ -4996,7 +5127,7 @@ function regionTile(i, j) {
     o.castShadow = k < 2;
     root.add(o);
   });
-  for (let a of camps.slice(8))
+  for (let a of camps.slice(8, 21))
     if (a.x >= x - 48 && a.x < x + 48 && a.z >= z - 48 && a.z < z + 48) {
       let y = a.h;
       for (let l = 0; l < 10; l++) {
@@ -6250,6 +6381,60 @@ function world() {
   horse = mount();
   equipment();
   neighbors();
+  // Round brass-rimmed Indian shield (dhal) for active block (hold X / B)
+  shieldMesh = group(hero.body, -0.38, 0.22, 0.22);
+  const dhalRim = new T.Mesh(new T.CylinderGeometry(0.32, 0.3, 0.055, 20).rotateX(PI / 2), new T.MeshStandardMaterial({ color: 0xc9963e, metalness: 0.78, roughness: 0.32 }));
+  const dhalCore = new T.Mesh(new T.CylinderGeometry(0.25, 0.25, 0.07, 18).rotateX(PI / 2), new T.MeshStandardMaterial({ color: 0x4d1d14, roughness: 0.52 }));
+  const dhalBoss = new T.Mesh(new T.SphereGeometry(0.065, 10, 8), gold);
+  dhalBoss.position.z = 0.04;
+  shieldMesh.add(dhalRim, dhalCore, dhalBoss);
+  shieldMesh.visible = false;
+  // Water ripple ring for wading / swimming
+  rippleRing = new T.Mesh(
+    new T.RingGeometry(0.45, 0.62, 28).rotateX(-PI / 2),
+    new T.MeshBasicMaterial({ color: 0xd8f4ff, transparent: true, opacity: 0.45, depthWrite: false, side: T.DoubleSide }),
+  );
+  rippleRing.visible = false;
+  scene.add(rippleRing);
+  // Subtle foam wake behind sailing boat
+  boatWake = new T.Mesh(
+    new T.PlaneGeometry(1.7, 5.2).rotateX(-PI / 2),
+    new T.MeshBasicMaterial({ color: 0xe6f6ff, transparent: true, opacity: 0.32, depthWrite: false, side: T.DoubleSide }),
+  );
+  boatWake.position.set(0, 0.05, -3.4);
+  boatWake.visible = false;
+  boat.add(boatWake);
+  expansion = createExpansion({
+    T, scene, group, box, pole, ball, mesh, tube, form,
+    floor, height, blocked, dist, say, panel, button, close, save,
+    honor, chime, tone, sfxWeapon, spawnHitSparks, roarSfx,
+    person, ship, camps, residents,
+    getP: () => p,
+    setFocus: (f) => { if (!focus) focus = f; },
+    setPin: (v) => { pin = v; lastRoute = ""; },
+    clearRoute: () => { lastRoute = ""; },
+    setCut: (v) => { cut = v; },
+    getTime: () => time,
+    getYaw: () => yaw,
+    setYaw: (v) => { yaw = v; },
+    getCam: () => cam,
+    getNight: () => night,
+    getCloud: () => cloud,
+    getRain: () => rainfall,
+    setTimeOfDay: (target) => { time = Math.floor(time / 480) * 480 + target; },
+    getKeys: () => keys,
+    isActive: () => active,
+    triggerEnding: () => menu(),
+    resetPlayerSafe: () => { p.x = -26; p.z = 0; p.mode = "foot"; p.hp = 100; save(); },
+    getArchTex: () => archTex,
+    getWeave,
+    getGranite: () => granite,
+    getCrown: () => crown,
+    brown, cream, gold, red,
+    addBoxObstacle: (x, z, rx, rz, h) => obstacles.push({ x, z, rx, rz, h }),
+    damagePlayer,
+  });
+  expansion.buildWorld();
   let drops = [];
   for (let i = 0; i < 950; i++) {
     let x = R() * 36 - 18,
@@ -6607,6 +6792,9 @@ function start(resume, demo = false) {
     a.route = null;
     a.returning = false;
   }
+  boatSpeed = boatYawVel = horseSpeed = horseBank = dodgeTimer = 0;
+  blocking = false;
+  expansion?.resetRun();
   $("cover").hidden = true;
   $("hud").hidden = false;
   close();
@@ -6686,7 +6874,7 @@ function visualOptions() {
     [
       "grade",
       "Post-processing",
-      ["Natural", "Filmic", "Filmic + glow"],
+      ["Natural", "Filmic", "Filmic + SSAO + CAS"],
       [0, 1, 2],
     ],
     ["reflections", "Water", ["Sky", "Planar"], [false, true]],
@@ -6844,7 +7032,9 @@ function loop(now) {
   );
   let ride = p.mode === "horse",
     sail = p.mode === "boat",
-    swim = !sail && floor(p.x, p.z) < -0.48;
+    yPre = floor(p.x, p.z),
+    wading = !sail && !ride && yPre < 0.04 && yPre >= -0.55,
+    swim = !sail && !ride && yPre < -0.55;
   yaw += dt * 1.96 * ((keys.arrowright || 0) - (keys.arrowleft || 0));
   pitch = clamp(
     pitch + dt * ((keys.arrowdown || 0) - (keys.arrowup || 0)),
@@ -6852,31 +7042,46 @@ function loop(now) {
     0.95,
   );
   if (cut) keys = {};
+  blocking = !!(keys.x || keys.b) && !sail && !swim && !cut && dodgeTimer <= 0;
+  if (dodgeTimer > 0) dodgeTimer = max(0, dodgeTimer - dt);
   let a = (keys.w || 0) - (keys.s || 0),
     b = (keys.d || 0) - (keys.a || 0),
     moving = a || b,
     dir = yaw + atan2(b, a),
-    fast = keys.shift && (ride || stamina > 2) && (!ride || !p.tired);
-  speed += (moving ? 1 - speed : -speed) * min(1, dt * 13);
-  let v =
-    dt *
-    speed *
-    (swim
-      ? 3
-      : sail
-        ? 9
-        : ride
-          ? fast
-            ? 15
-            : keys.c
-              ? 3
-              : 8
-          : keys.c || keys.control
-            ? 1.75
-            : fast
-              ? 7
-              : 4);
+    fast = keys.shift && (ride || stamina > 2) && (!ride || !p.tired) && !blocking;
+  if (swim) {
+    stamina = clamp(stamina + dt * (moving && fast ? -14 : 7), 0, 100);
+  }
+  speed += (moving ? 1 - speed : -speed) * min(1, dt * (ride ? 6.5 : 13));
+  let targetSpd = swim
+    ? fast
+      ? 4.4
+      : stamina < 4
+        ? 1.9
+        : 2.9
+    : sail
+      ? 9
+      : ride
+        ? fast
+          ? 15
+          : keys.c
+            ? 3
+            : 8
+        : blocking
+          ? 2.2
+          : wading
+            ? fast
+              ? 4.8
+              : 2.8
+            : keys.c || keys.control
+              ? 1.75
+              : fast
+                ? 7
+                : 4;
+  let v = dt * speed * targetSpd;
   if (ride) {
+    horseSpeed += ((moving ? targetSpd : 0) - horseSpeed) * min(1, dt * 7);
+    v = dt * horseSpeed;
     p.energy = clamp(
       p.energy + dt * (moving && fast ? (p.saddle ? -6 : -12) : 6),
       0,
@@ -6884,6 +7089,8 @@ function loop(now) {
     );
     if (p.energy === 0) p.tired = true;
     if (p.energy > 25) p.tired = false;
+  } else {
+    horseSpeed *= max(0, 1 - dt * 10);
   }
   function valid(x, z) {
     if (p.vault)
@@ -6898,44 +7105,122 @@ function loop(now) {
       !(ride && abs(x - 37) < 6.45 && abs(abs(z - 48) - 2.44) < 0.32) &&
       abs(x) < 1999 &&
       abs(z) < 1999 &&
-      (!sail || y < -0.23) &&
+      (!sail || y < -0.22) &&
       (!ride || y >= -0.3) &&
       !(abs(x - 37) < 6.45 && abs(abs(z) - 2.4) < 0.35) &&
-      !blocked(x, z, ride ? 0.58 : 0.34)
+      !blocked(x, z, ride ? 0.58 : sail ? 0.72 : 0.34)
     );
   }
   let ox = p.x,
     oz = p.z;
-  if (moving) {
-    let n = Math.ceil(v / 0.18);
+  if (dodgeTimer > 0 && !ride && !sail && !cut) {
+    const dv = dt * 8.6;
+    const n = Math.ceil(dv / 0.18);
+    for (let i = 0; i < n; i++) {
+      if (valid(p.x + (dv * sin(dodgeAng)) / n, p.z)) p.x += (dv * sin(dodgeAng)) / n;
+      if (valid(p.x, p.z - (dv * cos(dodgeAng)) / n)) p.z -= (dv * cos(dodgeAng)) / n;
+    }
+  } else if (sail) {
+    // Realistic rudder steering + smooth forward/reverse thrust + crisp dock coast!
+    const thrust = a * (keys.shift ? 11.4 : 9.0);
+    boatSpeed += (thrust - boatSpeed) * min(1, dt * (a ? 10.5 : 8.5));
+    boatYawVel += (-b * (a < 0 ? -1.4 : 1.75) - boatYawVel) * min(1, dt * 6);
+    if (b) {
+      // Smoothly turn boat & gently glide sideways when stationary with pure A/D (keeps docks/routes crisp)
+      hero.rotation.y += boatYawVel * dt;
+      if (!a) {
+        const lat = dt * 3.6 * b;
+        const lx = sin(yaw + PI / 2) * lat, lz = -cos(yaw + PI / 2) * lat;
+        if (valid(p.x + lx, p.z)) p.x += lx;
+        if (valid(p.x, p.z + lz)) p.z += lz;
+      }
+    }
+    if (a) {
+      const targetAngle = PI - yaw;
+      hero.rotation.y += atan2(sin(targetAngle - hero.rotation.y), cos(targetAngle - hero.rotation.y)) * min(1, dt * 3.6);
+    }
+    const moveDist = abs(boatSpeed) * dt;
+    if (moveDist > 0.001) {
+      const heading = PI - hero.rotation.y;
+      const sx = boatSpeed * dt * sin(heading), sz = -boatSpeed * dt * cos(heading);
+      const n = Math.max(1, Math.ceil(moveDist / 0.18));
+      let hitShore = false;
+      for (let i = 0; i < n; i++) {
+        if (valid(p.x + sx / n, p.z)) p.x += sx / n; else hitShore = true;
+        if (valid(p.x, p.z + sz / n)) p.z += sz / n; else hitShore = true;
+      }
+      if (hitShore) boatSpeed *= 0.45;
+    }
+    v = hypot(p.x - ox, p.z - oz);
+  } else if (moving) {
+    let n = Math.max(1, Math.ceil(v / 0.18));
     for (let i = 0; i < n; i++) {
       if (valid(p.x + (v * sin(dir)) / n, p.z)) p.x += (v * sin(dir)) / n;
       if (valid(p.x, p.z - (v * cos(dir)) / n)) p.z -= (v * cos(dir)) / n;
     }
     let angle = PI - dir;
-    hero.rotation.y +=
-      atan2(sin(angle - hero.rotation.y), cos(angle - hero.rotation.y)) *
-      min(1, dt * 12);
+    let diff = atan2(sin(angle - hero.rotation.y), cos(angle - hero.rotation.y));
+    hero.rotation.y += diff * min(1, dt * (ride ? 7.5 : 12));
+    if (ride) horseBank += (clamp(-diff * 0.25, -0.14, 0.14) - horseBank) * min(1, dt * 8);
+  } else if (ride) {
+    horseBank *= max(0, 1 - dt * 8);
   }
   v = hypot(p.x - ox, p.z - oz);
   let y = floor(p.x, p.z),
     h = sail
-      ? 0.46
+      ? 0.46 + 0.065 * sin(time * 2)
       : ride
         ? y + 0.68 + 0.042 * speed * sin(phase * 2)
         : swim
-          ? -1.22
+          ? -0.82 + 0.05 * sin(time * 3.1)
           : y + altitude;
   if (ride || sail) Object.assign(p[p.mode], { x: p.x, z: p.z });
   horse.position.set(p.horse.x, floor(p.horse.x, p.horse.z), p.horse.z);
   boat.position.set(p.boat.x, 0.065 * sin(time * 2), p.boat.z);
-  if (ride) horse.rotation.y = hero.rotation.y;
-  if (sail) boat.rotation.y = hero.rotation.y;
+  if (ride) {
+    horse.rotation.y = hero.rotation.y;
+    const hSlope = clamp(
+      (floor(p.x + 0.85 * sin(horse.rotation.y), p.z + 0.85 * cos(horse.rotation.y)) -
+       floor(p.x - 0.85 * sin(horse.rotation.y), p.z - 0.85 * cos(horse.rotation.y))) / 1.7,
+      -0.32, 0.32
+    );
+    horse.rotation.x = -hSlope * 0.72;
+    horse.rotation.z = horseBank;
+  } else {
+    horse.rotation.x *= max(0, 1 - dt * 6);
+    horse.rotation.z *= max(0, 1 - dt * 6);
+  }
+  if (sail) {
+    boat.rotation.y = hero.rotation.y;
+    boat.rotation.x = 0.038 * sin(time * 1.9) - clamp(boatSpeed * 0.008, -0.08, 0.08);
+    boat.rotation.z = 0.048 * cos(time * 1.45) + clamp(boatYawVel * 0.05, -0.1, 0.1);
+    if (boatWake) {
+      boatWake.visible = abs(boatSpeed) > 0.35 || moving;
+      boatWake.material.opacity = clamp(abs(boatSpeed) * 0.04, 0.08, 0.38);
+      boatWake.scale.set(0.85 + 0.12 * sin(time * 7), 1, 0.7 + clamp(abs(boatSpeed) * 0.1, 0, 1));
+    }
+  } else if (boatWake) {
+    boatWake.visible = false;
+  }
+  if (rippleRing) {
+    if (wading || swim) {
+      rippleRing.visible = true;
+      const pulse = (time * (moving ? 1.8 : 0.85)) % 1;
+      rippleRing.position.set(p.x, 0.06, p.z);
+      rippleRing.scale.setScalar(0.65 + pulse * (moving ? 1.75 : 1.05));
+      rippleRing.material.opacity = (1 - pulse) * (moving ? 0.56 : 0.32);
+      if (moving && time > splashTick) {
+        splashTick = time + 0.42;
+        tone(swim ? 210 : 155, 0.09);
+      }
+    } else rippleRing.visible = false;
+  }
+  if (shieldMesh) shieldMesh.visible = blocking;
   let prev = phase;
   phase += v * (ride ? 1.23 : 2.55);
-  if (moving && !sail && Math.floor(prev / PI) !== Math.floor(phase / PI))
-    tone(ride ? 83 : swim ? 220 : 110, 0.107);
-  hero.rotation.x = 0;
+  if (moving && !sail && !wading && !swim && Math.floor(prev / PI) !== Math.floor(phase / PI))
+    tone(ride ? 83 : 110, 0.107);
+  hero.rotation.x = dodgeTimer > 0 ? Math.sin((dodgeTimer / 0.42) * PI) * 0.95 : 0;
   hero.position.set(p.x, h + 0.013 * sin(time * 3), p.z);
   hero.pose(phase, sail || v < 0.0001 ? 0 : speed, ride);
   // Apply terrain slope tilt cleanly via saved base quaternions so feet NEVER accumulate rotation / dance!
@@ -6984,20 +7269,32 @@ function loop(now) {
       ? [(p.step % 2 ? "Inspect · " : "Speak to ") + t.name, mission]
       : ride || sail
         ? [
-            "Dismount",
+            sail ? "Dock / Disembark" : "Dismount",
             () => {
+              const wasSail = p.mode === "boat";
               p.mode = "foot";
-              for (let [dx, dz] of [
-                [0, 1.8],
-                [0, -1.8],
-                [1.8, 0],
-                [-1.8, 0],
-              ])
-                if (valid(p.x + dx, p.z + dz)) {
-                  p.x += dx;
-                  p.z += dz;
-                  break;
+              boatSpeed = 0;
+              boatYawVel = 0;
+              horseSpeed = 0;
+              let landed = false;
+              const prefAng = PI - hero.rotation.y;
+              for (const rad of [2.0, 3.0, 3.8]) {
+                for (let k = 0; k < 16; k++) {
+                  const sign = k % 2 ? -1 : 1;
+                  const stepIdx = Math.ceil(k / 2);
+                  const ang = prefAng + sign * (stepIdx / 8) * PI;
+                  const tx = p.x + sin(ang) * rad, tz = p.z - cos(ang) * rad;
+                  if (floor(tx, tz) > -0.15 && !blocked(tx, tz, 0.36)) {
+                    p.x = tx; p.z = tz; landed = true; break;
+                  }
                 }
+                if (landed) break;
+              }
+              if (!landed && wasSail) {
+                for (const [dx, dz] of [[0, 2.2], [0, -2.2], [2.2, 0], [-2.2, 0]]) {
+                  if (!blocked(p.x + dx, p.z + dz, 0.36)) { p.x += dx; p.z += dz; break; }
+                }
+              }
             },
           ]
         : dist(p, p.horse) < 3
@@ -7025,6 +7322,12 @@ function loop(now) {
   predatorsTick(dt);
   toolsTick(dt, now);
   secretTick();
+  expansion?.tick(dt);
+  if ($("bounty")) {
+    const bVal = p.bounty || 0;
+    $("bounty").hidden = bVal <= 0;
+    if (bVal > 0) $("bounty").textContent = "WANTED · " + bVal + " silver";
+  }
   let goal = p.vault ? { x: 310, z: p.cipher ? -214 : -225 } : pin || t,
     delta = goal ? atan2(goal.x - p.x, p.z - goal.z) - yaw : 0;
   updateRadar(goal, dt, moving, fast);
@@ -7048,15 +7351,19 @@ function loop(now) {
   $("hint").textContent = focus ? "E   ·   " + focus[0] : "";
   $("help").textContent =
     (ride
-      ? "Stamina " + Math.ceil(p.energy) + "%"
+      ? "Horse stamina " + Math.ceil(p.energy) + "% · Shift Gallop"
       : sail
-        ? "Sailing"
+        ? "Sailing · W/S Thrust/Rev · A/D Rudder · E Dock"
         : swim
-          ? "Swimming"
-          : "WASD  Move   ·   Shift  Sprint") +
-    "    ·    Mouse  Look    ·    M  Map    ·    Tab  Bag    ·    Esc  Pause";
+          ? "Swimming · Stamina " + Math.ceil(stamina) + "% · Shift Fast"
+          : wading
+            ? "Wading · Stamina " + Math.ceil(stamina) + "%"
+            : blocking
+              ? "Shield Blocking"
+              : "WASD Move · Shift Sprint · X Block · G Dodge") +
+    " · J Missions · M Map · Tab Bag · Esc Pause";
   weatherTick(h, swim, sail);
-  let eyeY = h + (keys.control ? 0.99 : 1.42);
+  let eyeY = swim ? max(1.05, h + 1.85) : h + (keys.control ? 0.99 : 1.42);
   eyeSmooth =
     abs(eyeSmooth - eyeY) > 1.7
       ? eyeY
@@ -7534,6 +7841,13 @@ onkeydown = (e) => {
   if (k === "r" && p.arrows < 16) {
     p.arrows = 16;
     say("Quiver replenished");
+  }
+  if (k === "j") expansion?.missionsMenu(close);
+  if (k === "g" && p.mode === "foot" && !cut && dodgeTimer <= 0 && stamina >= 18) {
+    stamina -= 18;
+    dodgeTimer = 0.42;
+    dodgeAng = yaw + atan2((keys.d || 0) - (keys.a || 0), (keys.w || 0) - (keys.s || 0) || 1);
+    tone(145, 0.14);
   }
   if (k === "m") atlas();
   if (k === "i" || k === "tab") inventory();
