@@ -6,7 +6,7 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
 import { createExpansion, extraCamps, extraLanes, extraSeaLanes } from "./systems/expansion.js";
 let pipeline, contactPass, aa, sharpPass;
-let expansion, houseRoofs = [], boatSpeed = 0, boatYawVel = 0, horseSpeed = 0, horseBank = 0, horseTurnVel = 0, hitStop = 0, mouseDown = false, blocking = false, dodgeTimer = 0, dodgeAng = 0, shieldMesh, rippleRing, boatWake, splashTick = 0;
+let expansion, houseRoofs = [], fallMist = [], fallRainbow = null, boatSpeed = 0, boatYawVel = 0, horseSpeed = 0, horseBank = 0, horseTurnVel = 0, hitStop = 0, mouseDown = false, blocking = false, dodgeTimer = 0, dodgeAng = 0, shieldMesh, rippleRing, boatWake, splashTick = 0;
 const LOAD_TIPS = [
   "Hold Right Click to aim precisely (ADS) — headshots deal critical damage with the bow.",
   "Hold X or B to raise your brass-rimmed dhal shield and block 75% of incoming damage.",
@@ -65,6 +65,7 @@ function present() {
         sunDirView: { value: new T.Vector3(0.4, 0.7, 0.5) },
         rainWet: { value: 0.35 },
         ssrOn: { value: 1.0 },
+        time: { value: 0 },
         pixel: { value: new T.Vector2() },
       },
       vertexShader: `varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}`,
@@ -73,7 +74,7 @@ function present() {
       uniform sampler2D tDiffuse,zTex;
       uniform mat4 invProj,proj;
       uniform vec3 sunDirView;
-      uniform float rainWet,ssrOn;
+      uniform float rainWet,ssrOn,time;
       uniform vec2 pixel;
       vec3 pointAt(vec2 uv){
         vec4 q=invProj*vec4(uv*2.-1.,texture2D(zTex,uv).r*2.-1.,1.);
@@ -106,8 +107,8 @@ function present() {
             bounce+=texture2D(tDiffuse,suv).rgb*w;
             d=mat2(-.73737,.67549,-.67549,-.73737)*d;
           }
-          c*=exp(-occ*.22*distFade);
-          c+=min(bounce*(.022*distFade),vec3(.09));
+          c*=exp(-occ*.26*distFade);
+          c+=min(bounce*(.028*distFade),vec3(.11));
 
           if(ssrOn>.5){
             // 2) Ray-Marched Screen-Space Contact Shadows toward live sun direction
@@ -155,8 +156,16 @@ function present() {
           }
         }
         float y=dot(c,vec3(.2126,.7152,.0722));
-        c=mix(vec3(y),c,.76);
-        c*=mix(vec3(.86,.93,1.04),vec3(1.04,.975,.9),smoothstep(.025,.48,y));
+        // True cinema linear HDR vibrancy (removes legacy 24% desaturation wash!)
+        c=mix(vec3(y),c,1.06);
+        // Subtle filmic shadow-to-highlight color split (cool teal shadows vs warm amber sunlight)
+        c*=mix(vec3(.90,.95,1.06),vec3(1.07,.99,.89),smoothstep(.03,.52,y));
+        // Gentle cinema S-curve contrast without crushing foliage or temple relief
+        c=max(vec3(0.),c);
+        c=mix(c,c*c*(3.-2.*clamp(c,0.,1.)),.10);
+        // Subtle temporal film grain / dither to eliminate 8-bit sky & fog banding
+        float gn=fract(sin(dot(gl_FragCoord.xy+fract(time*.37)*97.1,vec2(12.9898,78.233)))*43758.5453)-.5;
+        c+=gn*.0048;
         gl_FragColor=vec4(c,1.);
       }`,
     });
@@ -165,9 +174,9 @@ function present() {
     pipeline.addPass(
       new UnrealBloomPass(
         new T.Vector2(innerWidth, innerHeight),
-        0.075,
-        0.24,
-        1.22,
+        0.105,
+        0.30,
+        1.12,
       ),
     );
     pipeline.addPass(new OutputPass());
@@ -196,7 +205,10 @@ function present() {
           vec3 mx = max(c, max(max(n, s), max(e, w)));
           float contrast = clamp(1.0 - max(mx.r - mn.r, max(mx.g - mn.g, mx.b - mn.b)), 0.0, 1.0);
           vec3 blur = (n + s + e + w) * 0.25;
-          vec3 outC = clamp(c + (c - blur) * amount * contrast, 0.0, 1.0);
+          vec3 hi = c - blur;
+          // Soft-clamped Contrast-Adaptive Sharpening prevents bright halo ringing
+          hi = clamp(hi, vec3(-0.14), vec3(0.14));
+          vec3 outC = clamp(c + hi * amount * (0.45 + 0.55 * contrast), 0.0, 1.0);
           gl_FragColor = vec4(outC, 1.0);
         }`,
     });
@@ -216,10 +228,11 @@ function present() {
   contactPass.uniforms.rainWet.value =
     typeof rainfall === "number" ? Math.min(1, Math.max(0.32, 0.34 + rainfall * 0.66)) : 0.34;
   contactPass.uniforms.ssrOn.value = (prefs.ssr ?? quality >= 1) ? 1.0 : 0.0;
+  contactPass.uniforms.time.value = typeof time === "number" ? time : 0;
   contactPass.uniforms.pixel.value.set(1 / buf.width, 1 / buf.height);
   aa.uniforms.resolution.value.copy(contactPass.uniforms.pixel.value);
   sharpPass.uniforms.resolution.value.copy(contactPass.uniforms.pixel.value);
-  sharpPass.uniforms.amount.value = [0.24, 0.42, 0.52, 0.6][quality] ?? 0.48;
+  sharpPass.uniforms.amount.value = [0.28, 0.46, 0.58, 0.68][quality] ?? 0.54;
   pipeline.render();
 }
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
@@ -454,18 +467,20 @@ function fieldwork() {
     scene.add(inst);
     realPlots.push({ inst, id, n: list.length });
   }
-  // Smooth 6-octave periodic ocean wave normal map from height gradient
-  const WN = 256,
+  // Crisp 10-octave 512×512 periodic ocean wave normal map from height gradient
+  const WN = 512,
     wh = new Float32Array(WN * WN);
   const octaves = [
-    [2, 1, 0.32, 0],
-    [1, -3, 0.24, 1.2],
-    [3, 4, 0.16, 2.1],
+    [2, 1, 0.30, 0],
+    [1, -3, 0.22, 1.2],
+    [3, 4, 0.15, 2.1],
     [-5, 2, 0.11, 3.7],
     [7, -6, 0.075, 0.9],
-    [11, 9, 0.045, 4.2],
-    [-13, -8, 0.032, 2.8],
-    [17, 15, 0.02, 1.6],
+    [11, 9, 0.048, 4.2],
+    [-13, -8, 0.034, 2.8],
+    [17, 15, 0.024, 1.6],
+    [-23, 19, 0.016, 0.5],
+    [31, -27, 0.011, 3.1],
   ];
   for (let y = 0; y < WN; y++)
     for (let x = 0; x < WN; x++) {
@@ -498,13 +513,13 @@ function fieldwork() {
   waves.generateMipmaps = true;
   waves.needsUpdate = true;
   tidal = new Water(new T.PlaneGeometry(4600, 4600), {
-    textureWidth: 512,
-    textureHeight: 512,
+    textureWidth: 1024,
+    textureHeight: 1024,
     waterNormals: waves,
     sunDirection: new V(-1, 0.55, -0.4).normalize(),
-    sunColor: 0xffdfa9,
-    waterColor: 0x0f3b3a,
-    distortionScale: 1.55,
+    sunColor: 0xffe4ad,
+    waterColor: 0x072d33,
+    distortionScale: 1.12,
     fog: true,
   });
   tidal.rotation.x = -PI / 2;
@@ -566,22 +581,22 @@ function fieldwork() {
 }
 function detailTick() {
   wetWind.value = time;
-  scene.environmentIntensity = (0.35 - 0.14 * night) * (1 - 0.32 * cloud);
+  scene.environmentIntensity = (0.78 - 0.30 * night) * (1 - 0.28 * cloud);
   tidal.visible =
     prefs.reflections !== false && abs(hero.position.y) < 14 && !p.vault;
   water.visible = !tidal.visible && !p.vault;
-  tidal.material.uniforms.time.value = time * 0.36;
-  tidal.material.uniforms.size.value = 2.6;
+  tidal.material.uniforms.time.value = time * 0.42;
+  tidal.material.uniforms.size.value = 3.4;
   tidal.material.uniforms.sunDirection.value
     .copy(sun.position)
     .sub(hero.position)
     .normalize();
   tidal.material.uniforms.sunColor.value
     .copy(sun.color)
-    .multiplyScalar(clamp(1.15 - night * 0.82 - cloud * 0.42, 0.15, 1.25));
+    .multiplyScalar(clamp(1.85 - night * 1.25 - cloud * 0.65, 0.22, 1.95));
   tidal.material.uniforms.waterColor.value
-    .set(0x0c3d3c)
-    .lerp(new T.Color(0x081928), night);
+    .set(0x072d33)
+    .lerp(new T.Color(0x041222), night);
   for (let { inst, id, n } of realPlots) {
     let d =
       inst.boundingSphere.center.distanceTo(cam.position) -
@@ -720,8 +735,9 @@ function groundMat() {
     s.uniforms.cliffNormal = { value: textures[7] };
     s.uniforms.cliffPacked = { value: textures[8] };
     s.uniforms.wet = wetSurface;
+    s.uniforms.waveT = wetWind;
     s.fragmentShader =
-      "uniform float wet;\n" +
+      "uniform float wet,waveT;\n" +
       s.fragmentShader.replace(
         "#include <roughnessmap_fragment>",
         "#include <roughnessmap_fragment>\n roughnessFactor=mix(1.,.31,wet);",
@@ -746,19 +762,26 @@ vec3 mineral=texture2D(cliff,rockSpace.zy).rgb*blend.x+texture2D(cliff,rockSpace
 vec2 wallUV=vec2(rockSpace.x+rockSpace.z,rockSpace.y+.22*rockSpace.z);
 vec3 detail=texture2D(cliff,wallUV*.28).rgb;
 arm=mix(arm,texture2D(cliffPacked,wallUV).rgb,steep);
-float shore=1.-smoothstep(.0,.58,vWPos.y);
+float shore=1.-smoothstep(.0,.72,vWPos.y);
 vec2 wp=vWPos.xz;
+// Procedural micro-detail grain (sand sparkle, damp soil pebbles & rock strata) for crisp close-up resolution
+float microA=sin(wp.x*19.3+sin(wp.y*13.7))*cos(wp.y*17.9-wp.x*11.1);
+float microB=sin(wp.x*43.1-wp.y*37.7)*cos(wp.x*29.3+wp.y*41.2);
+float microGrain=0.92+0.055*microA+0.032*microB;
 float pool=texture2D(mudARM,wp*.059).r*.55+texture2D(mudARM,wp*.19).g*.45;
-float pockets=path*smoothstep(.66,.93,pool)*smoothstep(.94,.999,vWNorm.y);
-float wetEdge=max(max(wet*(.48+.52*pockets),shore*.95),pockets*.74);
-vec3 grassCol=grass*vec3(.76,.85,.71)*macro;
-vec3 soilCol=soil*vec3(1.03,1.05,.99)*macro;
-vec3 rockCol=mineral*(.60+detail*2.5)*vec3(.91,.86,.8);
+float pockets=path*smoothstep(.64,.91,pool)*smoothstep(.94,.999,vWNorm.y);
+float wetEdge=max(max(wet*(.50+.50*pockets),shore*.98),pockets*.76);
+vec3 grassCol=grass*vec3(.78,.90,.66)*macro*microGrain;
+vec3 soilCol=soil*vec3(1.04,1.02,.96)*macro*microGrain;
+vec3 rockCol=mineral*(.62+detail*2.55)*vec3(.92,.87,.80)*(0.90+0.12*sin(vWPos.y*6.2+microA*1.5));
 vec3 baseCol=mix(grassCol,soilCol,path);
-baseCol=mix(baseCol,rockCol,steep*.85);
-baseCol=mix(baseCol,vec3(.74,.6,.41)*(.68+.58*soil.r),vColor.b);
-float foamEdge=(1.-smoothstep(.0,.16,abs(vWPos.y-.04)))*smoothstep(-0.15,0.02,vWPos.y);
-diffuseColor.rgb=mix(baseCol*vColor.g*(1.-wetEdge*.42)*(.58+.42*arm.r),vec3(.88,.93,.92),foamEdge*(.38+.18*sin(vWPos.x*2.2+vWPos.z*1.9)));
+baseCol=mix(baseCol,rockCol,steep*.86);
+vec3 sandCol=vec3(.78,.65,.46)*(.70+.54*soil.r)*microGrain;
+baseCol=mix(baseCol,sandCol,vColor.b);
+// Animated lapping coastal surf foam hugging shoreline elevation
+float surfWave=0.05+0.055*sin(wp.x*1.15+waveT*1.85+sin(wp.y*0.9)*1.3);
+float foamEdge=(1.-smoothstep(.0,.18,abs(vWPos.y-surfWave)))*smoothstep(-0.14,0.03,vWPos.y);
+diffuseColor.rgb=mix(baseCol*vColor.g*(1.-wetEdge*.46)*(.58+.42*arm.r),vec3(.92,.96,.95),foamEdge*(.48+.24*sin(wp.x*2.6-waveT*2.1)));
 `,
         )
         .replace("#include <color_fragment>", "")
@@ -771,7 +794,7 @@ diffuseColor.rgb=mix(baseCol*vColor.g*(1.-wetEdge*.42)*(.58+.42*arm.r),vec3(.88,
         )
         .replace(
           "#include <roughnessmap_fragment>",
-          "float roughnessFactor=mix(clamp(arm.g,.52,1.),.08,wetEdge);",
+          "float roughnessFactor=mix(clamp(arm.g*(0.94+0.1*microA),.48,1.),.06,wetEdge);",
         );
     s.vertexShader =
       "varying vec3 vWPos; varying vec3 vWNorm;\n" +
@@ -2683,28 +2706,34 @@ function weatherTick(h, swim, sail) {
   rain.position.set(p.x, h - 4 - ((time * 14) % 4), p.z);
   water.material.uniforms.t.value = time;
   water.material.uniforms.light.value = light;
-  scene.fog.density = 0.0074 + 0.008 * rainfall + 0.007 * dawn + 0.004 * fog;
+  scene.fog.density = 0.0029 + 0.0068 * rainfall + 0.0052 * dawn + 0.0042 * fog;
   scene.fog.color
-    .set(0xc9b48d)
-    .lerp(new T.Color(0xe6a868), dawn * 0.45)
-    .lerp(new T.Color(0x9ca6aa), cloud * 0.7)
-    .lerp(new T.Color(0x353e47), night);
-  // Warm cinematic golden-hour raking key light (inspired by reference render) vs cool twilight shadows
+    .set(0xaec6db)
+    .lerp(new T.Color(0xeaa45d), dawn * 0.65)
+    .lerp(new T.Color(0x8899a6), cloud * 0.75)
+    .lerp(new T.Color(0x283442), night);
+  // Warm cinematic golden-hour raking key light vs crisp atmospheric sky bounce
   sun.intensity =
-    (3.85 - 3.05 * night) * (1 - 0.65 * cloud) +
-    (storm > 0.94 && time % 8.5 < 0.12 ? 5.5 : 0);
+    (4.35 - 3.35 * night) * (1 - 0.62 * cloud) +
+    (storm > 0.94 && time % 8.5 < 0.12 ? 5.8 : 0);
   sun.color
-    .set(0xffdb9e)
-    .lerp(new T.Color(0xff8e3c), dawn * 0.85)
-    .lerp(new T.Color(0xa6b9cc), night);
+    .set(0xffd990)
+    .lerp(new T.Color(0xff8c36), dawn * 0.85)
+    .lerp(new T.Color(0xa6bdd6), night);
   sun.position.set(
     p.x - 36 * cos(cycle) + 8,
     h + 13 + 15 * abs(day),
     p.z - 22 - 16 * sin(cycle),
   );
   sun.target.position.copy(hero.position);
-  sky.intensity = 1.02 * light + 0.64 * night;
-  sky.color.set(0xdde8f8).lerp(new T.Color(0xbecddd), night);
+  if (stars?.material?.uniforms?.sunDir) {
+    stars.material.uniforms.sunDir.value
+      .copy(sun.position)
+      .sub(hero.position)
+      .normalize();
+  }
+  sky.intensity = 1.28 * light + 0.72 * night;
+  sky.color.set(0xd0e2fb).lerp(new T.Color(0xb2c5da), night);
   // Modulate volumetric god rays softly with daylight & fog
   godRays.forEach((gr, gi) => {
     gr.visible = !p.vault && night < 0.55 && rainfall < 0.35;
@@ -2817,18 +2846,20 @@ function weatherTick(h, swim, sail) {
   // Lightning sky flash during peak thunderstorms
   if (storm > 0.94 && time % 8.5 < 0.14)
     scene.fog.color.lerp(new T.Color(0xc8dcff), 0.32);
-  // Calm coastal surf whisper ONLY near the beach/sea; quiet gentle breeze inland (no waterfall roar!)
+  // Calm coastal surf whisper ONLY near the beach/sea; quiet gentle breeze inland (no harsh rain static/waterfall roar!)
   const coastal = clamp((-28 - p.x) / 18, 0, 1);
   ambient.frequency.value =
-    115 + coastal * 140 + (swim || sail ? 110 : 0) + 28 * sin(time * 0.45);
+    105 + coastal * 125 + (swim || sail ? 85 : 0) + 22 * sin(time * 0.45);
   if (ambGain)
     ambGain.gain.value =
-      0.03 +
-      coastal * (0.09 + 0.04 * sin(time * 0.7)) +
-      (swim || sail ? 0.06 : 0);
-  if (rainGain)
-    rainGain.gain.value =
-      rainfall > 0.08 ? clamp((rainfall - 0.08) * 0.16, 0, 0.14) : 0;
+      0.014 +
+      coastal * (0.055 + 0.025 * sin(time * 0.7)) +
+      (swim || sail ? 0.035 : 0);
+  if (rainGain) rainGain.gain.value = 0;
+  if (fallRainbow) {
+    fallRainbow.visible = !p.vault && night < 0.35 && rainfall < 0.45;
+    fallRainbow.material.opacity = clamp(0.14 * (1 - night * 2.5) * (1 - rainfall * 1.8), 0, 0.14);
+  }
   if (time % 7 < frameStep) {
     if (p.x > 55) chime(523);
     save();
@@ -4030,24 +4061,8 @@ function audio() {
   ambGain.gain.value = 0.04;
   s.connect(ambient).connect(ambGain).connect(gain);
   s.start();
-  // Gentle rain patter layer (completely silent when clear!)
-  let rb = ctx.createBuffer(1, 88200, 44100),
-    rd = rb.getChannelData(0),
-    rp = 0;
-  for (let i = 0; i < rd.length; i++) {
-    rp = rp * 0.72 + (Math.random() * 2 - 1) * 0.28;
-    rd[i] = rp;
-  }
-  let rs = ctx.createBufferSource();
-  rs.buffer = rb;
-  rs.loop = true;
-  let rf = ctx.createBiquadFilter();
-  rf.type = "lowpass";
-  rf.frequency.value = 1600;
-  rainGain = ctx.createGain();
-  rainGain.gain.value = 0;
-  rs.connect(rf).connect(rainGain).connect(gain);
-  rs.start();
+  // Rain static-hiss buffer intentionally removed — replaced with peaceful leaf/water raindrop plinks in startNature()!
+  rainGain = null;
   startNature();
   startMusic();
 }
@@ -4095,6 +4110,27 @@ function startNature() {
       t += 0.085;
     }
   }
+  function rainDrop() {
+    if (!ctx || ctx.state !== "running") return;
+    let t = ctx.currentTime + Math.random() * 0.65;
+    const count = 1 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < count; i++) {
+      const f = 520 + Math.random() * 780;
+      const dur = 0.055 + Math.random() * 0.045;
+      const o = ctx.createOscillator(),
+        g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(f * 1.45, t + dur * 0.65);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.009 + Math.random() * 0.006, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(gain);
+      o.start(t);
+      o.stop(t + dur + 0.02);
+      t += 0.14 + Math.random() * 0.36;
+    }
+  }
   natureTimer = setInterval(() => {
     if (
       !ctx ||
@@ -4104,7 +4140,9 @@ function startNature() {
       p.vault
     )
       return;
-    if (night > 0.35) {
+    if (rainfall > 0.12) {
+      if (Math.random() < 0.72) rainDrop();
+    } else if (night > 0.35) {
       if (Math.random() < 0.65) cricket();
     } else if (rainfall < 0.35) {
       if (Math.random() < 0.55)
@@ -4119,7 +4157,7 @@ function startNature() {
           [1.26, 0.32, 0],
         ]); // Soft distant Indian koel!
     }
-  }, 3400);
+  }, 2400);
 }
 function startMusic() {
   if (musicTimer || !ctx) return;
@@ -4312,13 +4350,13 @@ function thunder() {
     let env =
       Math.sin(Math.min(1, i / (ctx.sampleRate * 0.35)) * 1.57) *
       Math.pow(1 - i / len, 1.45);
-    d[i] = lp * env * 4.5;
+    d[i] = lp * env * 2.2;
   }
   let s = ctx.createBufferSource();
   s.buffer = buf;
   let f = ctx.createBiquadFilter();
   f.type = "lowpass";
-  f.frequency.value = 180;
+  f.frequency.value = 145;
   s.connect(f).connect(gain);
   s.start();
 }
@@ -5759,8 +5797,18 @@ function world() {
       ball(o, hair, 0.093 * s, 1.33, 0.62, 0.026, 0.03, 0.034);
     }
   }
-  for (let i = 0; i < 36; i++)
-    foam.push(ball(scene, 0xcaf5ec, 0, 0, 0, 0.17, 0.45, 0.14));
+  const dropMat = new T.MeshBasicMaterial({
+    color: 0xeef9fb,
+    transparent: true,
+    opacity: 0.18,
+    depthWrite: false,
+  });
+  for (let i = 0; i < 36; i++) {
+    const dm = new T.Mesh(new T.SphereGeometry(1, 6, 6), dropMat);
+    dm.scale.set(0.022 + (i % 3) * 0.01, 0.24 + (i % 4) * 0.08, 0.022);
+    scene.add(dm);
+    foam.push(dm);
+  }
   for (let s of [-1, 1]) {
     block(-69 + s * 2.34, 6, 1.26, 4);
   }
@@ -6616,25 +6664,217 @@ function world() {
     rock(fixed, 0x59604a, x, 7, z, 8, 10 + R() * 16, 9);
     block(x, z, 3, 14);
   }
-  for (let i = 0; i < 19; i++) {
-    let fall = mesh(
-      scene,
-      new T.PlaneGeometry(0.77, 13 + sin(i)),
-      new T.ShaderMaterial({
-        transparent: true,
-        side: T.DoubleSide,
-        uniforms: { t: water.material.uniforms.t },
-        vertexShader:
-          "varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-        fragmentShader:
-          "uniform float t;varying vec2 v;void main(){float a=.75+.17*sin(v.x*37.+sin(t+v.y*13.))+.09*sin(v.y*58.+t*26.+v.x*17.);gl_FragColor=vec4(a*.86,a*.97,a,.66*smoothstep(.0,.25,v.x)*smoothstep(.0,.25,1.-v.x));}",
-      }),
-      34 + i * 0.285,
-      6,
-      -19 + R(),
-    );
-    fall.castShadow = false;
+  // Realistic multi-layered Sahyadri parabolic waterfall (PBR craggy basalt cliff, mossy boulders, lacy twin-stream cascades & boiling plunge pool!)
+  const cliffPbr = new T.MeshStandardMaterial({
+    color: 0x5c5b52,
+    map: textures[6],
+    normalMap: textures[7],
+    roughnessMap: textures[8],
+    roughness: 0.56,
+    metalness: 0.04,
+    normalScale: new T.Vector2(1.4, 1.4),
+  });
+  const wetCliffPbr = new T.MeshStandardMaterial({
+    color: 0x3b403c,
+    map: textures[6],
+    normalMap: textures[7],
+    roughnessMap: textures[8],
+    roughness: 0.28,
+    metalness: 0.08,
+    normalScale: new T.Vector2(1.6, 1.6),
+  });
+  const mossCapPbr = new T.MeshStandardMaterial({
+    color: 0x4b5d3e,
+    map: textures[6],
+    normalMap: textures[7],
+    roughness: 0.85,
+    normalScale: new T.Vector2(1.1, 1.1),
+  });
+  function cragGeo(seed, rad, sx, sy, sz) {
+    const g = new T.IcosahedronGeometry(rad, 3);
+    const pa = g.attributes.position;
+    for (let k = 0; k < pa.count; k++) {
+      const vx = pa.getX(k), vy = pa.getY(k), vz = pa.getZ(k);
+      const n = 0.84 + 0.16 * sin(vx * 1.45 + seed) * cos(vy * 1.35 - seed * 0.6) + 0.09 * sin(vz * 2.4 + vx * 1.7);
+      pa.setXYZ(k, vx * sx * n, vy * sy * n, vz * sz * n);
+    }
+    g.computeVertexNormals();
+    return g;
   }
+  function addCrag(mat, seed, x, y, z, rad, sx, sy, sz, ry = 0) {
+    const m = new T.Mesh(cragGeo(seed, rad, sx, sy, sz), mat);
+    m.position.set(x, y, z);
+    m.rotation.set((seed % 3) * 0.12 - 0.12, ry, ((seed * 7) % 3) * 0.08 - 0.08);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    fixed.add(m);
+  }
+  // Rugged PBR dark wet basalt gorge wall set cleanly behind the falling sheet (zero clipping!)
+  addCrag(wetCliffPbr, 1.2, 36.8, 6.2, -23.9, 4.6, 1.85, 2.15, 0.82, 0.15);
+  // Left & right stepped mossy rock banks organically framing the falls (no smooth grey cones or flat box bar!)
+  addCrag(cliffPbr, 2.4, 31.3, 5.2, -20.5, 3.2, 1.15, 1.85, 1.05, 0.5);
+  addCrag(cliffPbr, 3.1, 32.1, 10.6, -21.2, 2.6, 1.1, 1.25, 0.98, -0.3);
+  addCrag(mossCapPbr, 4.0, 32.5, 13.6, -21.3, 2.2, 1.2, 0.65, 0.95, 0.4);
+  addCrag(cliffPbr, 5.2, 42.3, 5.0, -20.3, 3.4, 1.18, 1.85, 1.05, -0.4);
+  addCrag(cliffPbr, 6.3, 41.4, 10.8, -21.0, 2.7, 1.1, 1.25, 0.98, 0.6);
+  addCrag(mossCapPbr, 7.1, 41.0, 13.7, -21.1, 2.25, 1.25, 0.62, 0.95, -0.2);
+  // Natural stepped crest rocks shaping the lip where river pours over
+  addCrag(wetCliffPbr, 8.2, 34.1, 13.4, -20.9, 1.5, 1.1, 0.52, 0.85, 0.1);
+  addCrag(wetCliffPbr, 9.4, 39.5, 13.3, -20.8, 1.6, 1.1, 0.5, 0.9, -0.2);
+  addCrag(mossCapPbr, 10.1, 36.8, 13.9, -22.5, 2.2, 1.7, 0.58, 0.95, 0.0);
+  // Recessed dark wet basalt back-ledge behind the upper stream (no rock egg poking through cascade!)
+  addCrag(wetCliffPbr, 11.7, 36.8, 7.6, -22.2, 1.35, 1.4, 0.9, 0.75, 0.35);
+  // Plunge-pool foreground wet boulders grounding the base into the river
+  for (let [bx, by, bz, br, bs] of [
+    [32.9, 0.7, -16.8, 1.35, 1.1],
+    [33.8, 0.3, -15.6, 0.9, 0.8],
+    [40.6, 0.8, -16.5, 1.4, 1.15],
+    [39.4, 0.35, -15.4, 0.95, 0.85],
+    [36.9, 0.25, -18.2, 1.05, 0.75],
+  ])
+    addCrag(wetCliffPbr, bx * 0.7 + bz, bx, by, bz, br, bs, 0.72, bs, bx);
+  // Build curved parabolic falling water sheet ribbon
+  function makeFallGeo(wTop, wBot, hFall, zStart, zThrow, bulge) {
+    const segX = 36, segY = 48;
+    const geo = new T.BufferGeometry();
+    const pos = [], uvs = [], idx = [];
+    for (let j = 0; j <= segY; j++) {
+      const v = j / segY; // 0 = crest lip, 1 = plunge impact
+      const y = hFall * (1 - Math.pow(v, 1.42)) - 0.12;
+      const z = zStart + zThrow * Math.pow(v, 1.26);
+      const w = wTop + (wBot - wTop) * Math.pow(v, 0.9);
+      for (let i = 0; i <= segX; i++) {
+        const u = i / segX;
+        const arch = Math.sin(u * PI) * bulge * (0.25 + 0.75 * v);
+        const ripple = Math.sin(u * PI * 7.0 + v * 5.0) * 0.08 * v;
+        pos.push(36.8 + (u - 0.5) * w, y, z + arch + ripple);
+        uvs.push(u, v);
+      }
+    }
+    for (let j = 0; j < segY; j++)
+      for (let i = 0; i < segX; i++) {
+        const a = j * (segX + 1) + i, b = a + 1, c = a + segX + 1, d = c + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+    geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  }
+  const fallShader = (speedY, scaleU, thresholdLo, opacityBase, tint) =>
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+      uniforms: {
+        t: water.material.uniforms.t,
+        uSpeed: { value: speedY },
+        uScaleU: { value: scaleU },
+        uLo: { value: thresholdLo },
+        uOp: { value: opacityBase },
+        uTint: { value: new T.Color(tint) },
+      },
+      vertexShader: `varying vec2 vUv; varying vec3 vN; void main(){ vUv=uv; vN=normalize(normalMatrix*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      fragmentShader: `
+        uniform float t, uSpeed, uScaleU, uLo, uOp;
+        uniform vec3 uTint;
+        varying vec2 vUv; varying vec3 vN;
+        float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+        float noise(vec2 p){
+          vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+          return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);
+        }
+        float fbm(vec2 p){ float s=0.,a=.5; for(int k=0;k<4;k++){ s+=a*noise(p); p*=2.06; a*=.5; } return s; }
+        void main(){
+          float u = vUv.x, v = vUv.y;
+          // High-contrast vertical falling water filaments so dark wet basalt shows through between ribbons!
+          vec2 sv = vec2(u * uScaleU, v * 3.8 - t * uSpeed);
+          float s1 = fbm(sv + vec2(0.0, sin(u * 21.0) * 0.18));
+          float s2 = fbm(sv * vec2(2.6, 1.9) + vec2(3.7, -t * uSpeed * 0.62));
+          float streak = s1 * 0.58 + s2 * 0.42;
+          // Natural lacy curtain variation across the full parabolic cascade width
+          float splitMask = 1.0;
+          float edgeIrreg = smoothstep(0.0, 0.16 + 0.08 * s1, u) * smoothstep(0.0, 0.16 + 0.08 * s2, 1.0 - u);
+          float topFade = smoothstep(0.0, 0.06, v);
+          float impact = smoothstep(0.74, 1.0, v);
+          float crest = 1.0 - smoothstep(0.0, 0.14, v);
+          float filament = smoothstep(uLo, 0.86, streak + impact * 0.28 + crest * 0.18);
+          float whiteFoam = smoothstep(0.42, 0.88, streak + impact * 0.36 + crest * 0.16);
+          vec3 deepCol = uTint * (0.48 + 0.52 * abs(vN.z));
+          vec3 waterCol = mix(deepCol, vec3(0.91, 0.97, 0.98), whiteFoam * 0.82);
+          float alpha = uOp * edgeIrreg * topFade * splitMask * (0.14 + 0.86 * filament);
+          gl_FragColor = vec4(waterCol, clamp(alpha, 0.0, 0.88));
+        }`,
+    });
+  // Layer A: translucent deep teal-sapphire falling glass core (lets wet basalt peek through!)
+  const fallCore = new T.Mesh(makeFallGeo(4.8, 6.2, 13.7, -19.6, 2.85, 0.28), fallShader(1.6, 12.0, 0.20, 0.68, 0x0f5564));
+  fallCore.castShadow = false;
+  scene.add(fallCore);
+  // Layer B: high-contrast lacy cascading twin ribbons
+  const fallMain = new T.Mesh(makeFallGeo(5.0, 6.8, 13.8, -19.3, 3.05, 0.44), fallShader(2.45, 20.0, 0.34, 0.78, 0x5caab3));
+  fallMain.castShadow = false;
+  scene.add(fallMain);
+  // Layer C: delicate whitewater spray outer filaments
+  const fallVeil = new T.Mesh(makeFallGeo(5.2, 7.3, 13.6, -18.95, 3.35, 0.58), fallShader(3.05, 29.0, 0.48, 0.50, 0xe4f6f8));
+  fallVeil.castShadow = false;
+  scene.add(fallVeil);
+  // Churning aerated whitewater plunge pool boil with concentric outward foam rings
+  const poolMat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { t: water.material.uniforms.t },
+    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `
+      uniform float t; varying vec2 vUv;
+      float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y); }
+      void main(){
+        vec2 c = vUv * 2.0 - 1.0;
+        float r = length(c);
+        if(r > 1.0) discard;
+        float ang = atan(c.y, c.x);
+        float swirl = noise(vec2(r * 8.0 - t * 1.5, ang * 3.5 + sin(t * 0.4)));
+        float rings = 0.5 + 0.5 * sin(r * 24.0 - t * 4.4 + swirl * 3.2);
+        float coreBoil = 1.0 - smoothstep(0.0, 0.42, r);
+        float fade = 1.0 - smoothstep(0.30, 1.0, r);
+        float foam = clamp(coreBoil * 0.85 + rings * swirl * fade * 0.65, 0.0, 1.0);
+        vec3 col = mix(vec3(0.09, 0.42, 0.48), vec3(0.92, 0.98, 0.99), smoothstep(0.28, 0.80, foam));
+        gl_FragColor = vec4(col, foam * fade * 0.82);
+      }`,
+  });
+  const poolDisc = new T.Mesh(new T.CircleGeometry(5.8, 48).rotateX(-PI / 2), poolMat);
+  poolDisc.position.set(36.8, 0.09, -16.4);
+  poolDisc.castShadow = false;
+  scene.add(poolDisc);
+  // Subtle sunlit rainbow shimmer arc across the waterfall spray mist
+  const rbCanvas = document.createElement("canvas");
+  rbCanvas.width = 256; rbCanvas.height = 128;
+  const rba = rbCanvas.getContext("2d");
+  const rbg = rba.createRadialGradient(128, 128, 66, 128, 128, 118);
+  rbg.addColorStop(0, "rgba(255,0,0,0)");
+  rbg.addColorStop(0.2, "rgba(110,140,255,0.42)");
+  rbg.addColorStop(0.36, "rgba(70,220,235,0.46)");
+  rbg.addColorStop(0.52, "rgba(110,240,120,0.44)");
+  rbg.addColorStop(0.68, "rgba(255,220,90,0.48)");
+  rbg.addColorStop(0.84, "rgba(255,115,85,0.44)");
+  rbg.addColorStop(1, "rgba(255,0,0,0)");
+  rba.fillStyle = rbg;
+  rba.fillRect(0, 0, 256, 128);
+  fallRainbow = new T.Mesh(
+    new T.PlaneGeometry(8.6, 4.3),
+    new T.MeshBasicMaterial({
+      map: new T.CanvasTexture(rbCanvas),
+      transparent: true,
+      opacity: 0.11,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      side: T.DoubleSide,
+    }),
+  );
+  fallRainbow.position.set(36.8, 2.9, -14.9);
+  fallRainbow.castShadow = false;
+  scene.add(fallRainbow);
   expand(fixed, block);
   scatter(fixed, block);
   targets.forEach(({ x, z }, i) => {
@@ -6914,17 +7154,66 @@ function world() {
   scene.add(rain);
   let dome = mesh(
     scene,
-    new T.SphereGeometry(280, 40, 24),
+    new T.SphereGeometry(280, 48, 32),
     new T.ShaderMaterial({
       side: T.BackSide,
       uniforms: {
         skyTex: { value: horizon },
         light: water.material.uniforms.light,
         t: water.material.uniforms.t,
+        sunDir: { value: new V(-0.7, 0.35, -0.4).normalize() },
       },
       vertexShader:
         "varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader: `varying vec3 v;uniform sampler2D skyTex;uniform float light,t;void main(){vec3 d=normalize(v);vec3 c=texture2D(skyTex,vec2(.5+abs(atan(d.z,-d.x))*.44+.08*sin(t*.014)*smoothstep(.07,.45,d.y),.39+d.y*1.03)).rgb;float n=smoothstep(.12,.6,-cos(t*.01309));c*=vec3(1.06,1.0,0.92);c=mix(c,c*vec3(.41,.48,.55)+vec3(.54,.77,1.)*3.*smoothstep(.998,.999,dot(d,normalize(vec3(.78,.35,-.38)))),n);gl_FragColor=vec4(mix(c*light,vec3(.044,.055,.063),n*(1.-smoothstep(.01,.22,d.y))*.74),1.);}`,
+      fragmentShader: `
+      varying vec3 v;
+      uniform sampler2D skyTex;
+      uniform float light,t;
+      uniform vec3 sunDir;
+      float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+      float noise(vec2 p){
+        vec2 i=floor(p),f=fract(p);
+        f=f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);
+      }
+      float fbm(vec2 p){
+        float s=0.,a=.5;
+        for(int k=0;k<4;k++){s+=a*noise(p);p*=2.04;a*=.5;}
+        return s;
+      }
+      void main(){
+        vec3 d=normalize(v);
+        vec3 tex=texture2D(skyTex,vec2(.5+abs(atan(d.z,-d.x))*.44+.06*sin(t*.012)*smoothstep(.07,.45,d.y),.39+d.y*1.03)).rgb;
+        float n=smoothstep(.12,.6,-cos(t*.01309));
+        // Rayleigh-like golden-horizon to crisp sapphire-zenith atmospheric gradient
+        float hFade=1.-smoothstep(.0,.24,max(0.,d.y));
+        vec3 zenith=vec3(.14,.36,.72);
+        vec3 horiz=vec3(.96,.82,.62);
+        vec3 atmo=mix(zenith,horiz,pow(hFade,1.55));
+        vec3 c=mix(tex*vec3(1.06,1.02,.96),atmo,.62);
+        // Mie scattering sun corona + crisp golden solar disc
+        float sDot=max(0.,dot(d,normalize(sunDir)));
+        c+=vec3(1.0,.72,.34)*pow(sDot,7.)*.48*(1.-n);
+        c+=vec3(1.25,.94,.62)*smoothstep(.9968,.9995,sDot)*2.0*(1.-n);
+        // Drifting volumetric-style rim-lit monsoon cumulus clouds (visible low on the horizon!)
+        if(d.y>.018){
+          vec2 cuv=d.xz/(d.y+.14)*1.35+vec2(t*.006,-t*.004);
+          float cl=fbm(cuv);
+          float clDensity=smoothstep(.42,.72,cl)*smoothstep(.018,.14,d.y);
+          float clRim=smoothstep(.40,.62,fbm(cuv+normalize(sunDir.xz+.001)*.08));
+          vec3 clLit=mix(vec3(.62,.70,.79),vec3(1.22,.96,.72),pow(sDot,1.8)*.55+.45*clRim);
+          vec3 clCol=mix(clLit*mix(.88,1.08,1.-clRim),vec3(.09,.12,.18),n);
+          c=mix(c,clCol,clDensity*.72);
+        }
+        // Crisp night moon & subtle twinkling stars
+        c=mix(c,c*vec3(.36,.44,.54)+vec3(.58,.80,1.)*2.6*smoothstep(.9982,.9992,dot(d,normalize(vec3(.78,.35,-.38)))),n);
+        if(n>.1 && d.y>.12){
+          vec2 sp=floor(d.xz/(d.y+.02)*180.);
+          float st=smoothstep(.994,.999,hash(sp))*(.55+.45*sin(t*2.4+hash(sp+7.)*6.28));
+          c+=vec3(.92,.96,1.)*st*n*smoothstep(.12,.38,d.y);
+        }
+        gl_FragColor=vec4(mix(c*light,vec3(.04,.055,.07),n*(1.-smoothstep(.01,.22,d.y))*.72),1.);
+      }`,
     }),
     0,
     0,
@@ -6952,26 +7241,39 @@ function world() {
     scene.add(pl);
     lanternPool.push(pl);
   }
-  // Soft waterfall plunge-pool mist spray sprites
+  // Billowing volumetric waterfall plunge-pool mist clouds (animated rising & expanding in update())
   const mc = document.createElement("canvas");
-  mc.width = mc.height = 64;
+  mc.width = mc.height = 128;
   const ma = mc.getContext("2d"),
-    mg = ma.createRadialGradient(32, 32, 2, 32, 32, 30);
-  mg.addColorStop(0, "rgba(235,248,255,0.42)");
+    mg = ma.createRadialGradient(64, 64, 6, 64, 64, 60);
+  mg.addColorStop(0, "rgba(240,250,255,0.48)");
+  mg.addColorStop(0.55, "rgba(225,244,250,0.18)");
   mg.addColorStop(1, "rgba(235,248,255,0)");
   ma.fillStyle = mg;
-  ma.fillRect(0, 0, 64, 64);
-  const mistMat = new T.SpriteMaterial({
-    map: new T.CanvasTexture(mc),
-    transparent: true,
-    depthWrite: false,
-    opacity: 0.55,
-  });
-  for (let i = 0; i < 14; i++) {
-    const sp = new T.Sprite(mistMat);
-    sp.position.set(34 + R() * 5.2, 0.9 + R() * 2.4, -18.2 + R() * 2.5);
-    sp.scale.setScalar(3.2 + R() * 3.5);
+  ma.fillRect(0, 0, 128, 128);
+  const mistTex2 = new T.CanvasTexture(mc);
+  fallMist = [];
+  for (let i = 0; i < 28; i++) {
+    const sm = new T.SpriteMaterial({
+      map: mistTex2,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.34,
+    });
+    const sp = new T.Sprite(sm);
+    const seed = {
+      sp,
+      sm,
+      phase: i / 28,
+      xOff: (R() - 0.5) * 7.2,
+      zOff: (R() - 0.5) * 2.8,
+      spd: 0.16 + R() * 0.12,
+      baseScale: 3.4 + R() * 2.8,
+    };
+    sp.position.set(36.8 + seed.xOff, 1.0 + R() * 3.0, -16.5 + seed.zOff);
+    sp.scale.setScalar(seed.baseScale);
     scene.add(sp);
+    fallMist.push(seed);
   }
   // Expanding ground raindrop ripple rings around player
   const rGeo = new T.RingGeometry(0.12, 0.132, 22).rotateX(-PI / 2);
@@ -7097,12 +7399,12 @@ function world() {
   pa.fill();
   const pudAlpha = new T.CanvasTexture(pc);
   const pudMat = new T.MeshStandardMaterial({
-    color: 0x745c44,
+    color: 0xa89274,
     alphaMap: pudAlpha,
-    roughness: 0.05,
-    metalness: 0.9,
+    roughness: 0.06,
+    metalness: 0.42,
     transparent: true,
-    opacity: 0.54,
+    opacity: 0.50,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -7153,15 +7455,23 @@ function resize() {
     pipeline.setPixelRatio(renderer.getPixelRatio());
     pipeline.setSize(innerWidth, innerHeight);
   }
+  const wantShadowSize = [1024, 2048, 2048, 4096][quality] ?? 2048;
+  if (sun.shadow.mapSize.x !== wantShadowSize) {
+    sun.shadow.mapSize.set(wantShadowSize, wantShadowSize);
+    sun.shadow.map?.dispose?.();
+    sun.shadow.map = null;
+  }
+  sun.shadow.normalBias = 0.03;
+  sun.shadow.bias = -0.00018;
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = prefs.shade > 0;
   renderer.shadowMap.type =
     prefs.shade === 2 ? T.PCFShadowMap : T.PCFSoftShadowMap;
   renderer.toneMapping =
     prefs.grade === 0 ? T.NoToneMapping : T.ACESFilmicToneMapping;
   renderer.domElement.style.filter =
-    prefs.grade === 2 ? "contrast(1.04) saturate(1.16)" : "saturate(1.16)";
+    prefs.grade === 2 ? "contrast(1.02) saturate(1.03)" : "saturate(1.08)";
   const maxAniso = Math.min(16, renderer.capabilities?.getMaxAnisotropy?.() || 8);
   const wantAniso = Math.min(maxAniso, prefs.surface || 8);
   for (let t of [...textures, ...Object.values(archTex).flatMap(Object.values)])
@@ -7503,13 +7813,26 @@ function loop(now) {
           0.3 * sin(time * 6 + i) * (k === 1 || k === 2 ? -1 : 1)),
     );
   });
-  foam.forEach((o, i) =>
+  foam.forEach((o, i) => {
+    const v = ((i * 0.13 + time * 0.85) % 1);
+    const u = ((i * 0.37) % 1) - 0.5;
+    const width = 4.6 + 2.8 * Math.pow(v, 0.9);
     o.position.set(
-      34 + 4.7 * abs(sin(i * 7)),
-      13 - ((i + time * 12) % 13),
-      -18.2 + sin(i * 4) * 0.5,
-    ),
-  );
+      36.8 + u * width,
+      13.6 * (1 - Math.pow(v, 1.42)) - 0.1,
+      -19.25 + 3.45 * Math.pow(v, 1.28) + 0.38 * sin(u * PI * 2),
+    );
+  });
+  for (const m of fallMist) {
+    const life = (m.phase + time * m.spd) % 1;
+    m.sp.position.set(
+      36.8 + m.xOff * (0.7 + life * 0.65) + sin(time * 0.7 + m.phase * 6.28) * 0.65,
+      0.7 + life * 5.6,
+      -16.4 + m.zOff + life * 3.4,
+    );
+    m.sp.scale.setScalar(m.baseScale * (0.65 + life * 1.45));
+    m.sm.opacity = Math.sin(life * PI) * 0.22;
+  }
   if (hitStop > 0) { hitStop = max(0, hitStop - dt); dt *= 0.18; }
   if (mouseDown && active && !cut && !wheel && weapon < 3 && p.mode !== "boat") useItem();
   let ride = p.mode === "horse",
