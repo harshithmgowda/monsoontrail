@@ -2873,34 +2873,73 @@ function pause() {
   if (cut) skip();
   storyEngine?.closeOverlay();
   save();
-  panel("The Monsoon Trail", "<small>JOURNEY PAUSED</small>", null);
-  $("veil").className = "paused";
   const curM = storyEngine?.getActiveHudMission();
-  for (let [title, f] of [
-    ["Resume", close],
-    [curM ? "Current Mission · " + curM.title : "Current Mission", () => storyEngine ? storyEngine.openJournal("missions") : expansion?.missionsMenu(pause)],
-    ["Story Chapters", () => storyEngine?.openChapters()],
-    ["Journal", () => storyEngine?.openJournal("story")],
-    ["World Map", atlas],
-    ["Achievements", () => storyEngine?.openAchievements()],
-    ["Photo Mode (P)", () => { close(); storyEngine?.togglePhotoMode(); }],
-    ["Side Quests & Tools", () => {
-      panel("Side Quests & Tools", "<small>EXPLORATION EXTRAS</small>", pause);
-      for (let [t2, fn2] of [
-        ["Side Quests (10)", () => expansion?.missionsMenu(pause)],
-        ["Inventory", inventory],
-        ["Character", character],
-        ["Progress", progress],
-        ["Save Slots", slots],
-        ["Controls", () => controls(pause)],
-        [document.fullscreenElement ? "Exit Fullscreen" : "Fullscreen", () => { toggleFull(); close(); }],
-      ]) button(t2, fn2);
-    }],
-    ["Settings", () => settings(pause)],
-    ["Restart Checkpoint", () => { close(); storyEngine?.restartCheckpoint(); }],
-    ["Return to Main Menu", () => { save(); menu(); }],
-  ])
-    button(title, f);
+  const st = p?.story;
+  const doneCnt = st?.completedMissions?.length || 0;
+  const isFull = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  panel(
+    "The Monsoon Trail",
+    `<div class="pzHead">
+      <svg class="pzCrest" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="2.5">
+        <circle cx="50" cy="50" r="36"/><path d="M50 6L57 42 94 50 57 58 50 94 43 58 6 50 43 42Z"/><circle cx="50" cy="50" r="6" fill="currentColor"/>
+      </svg>
+      <div><h2>The Monsoon Trail</h2><small>JOURNEY PAUSED</small></div>
+    </div>
+    <div class="pzStatus">
+      <strong>${curM ? curM.title : "Open World Exploration"}</strong>
+      <span>${curM ? curM.obj : "Press M or click World Map below to chart your route across Bharat."}</span>
+      <div class="pzStats">
+        <b>⚖ Honor ${p?.honor ?? 0}</b>
+        <b>◈ Silver ${p?.silver ?? 0}</b>
+        <b>📜 ${doneCnt} / 18 Missions</b>
+      </div>
+    </div>
+    <div class="pzMainActs" id="pzMain"></div>
+    <div class="pzGrid" id="pzGrid"></div>
+    <div id="pzFoot"></div>
+    <div class="pzDev">
+      <small>Developer Info</small>
+      <strong>Harshith Gowda M</strong>
+      <span><a href="tel:8088824558">📞 8088824558</a></span>
+      <span><a href="mailto:harshithm140@gmail.com">✉ harshithm140@gmail.com</a></span>
+    </div>`,
+    null,
+  );
+  // Replace panel's plain <h2> heading with our custom ornate header cleanly
+  const art = document.querySelector("article");
+  const firstH2 = art?.querySelector(":scope > h2");
+  if (firstH2) firstH2.remove();
+  $("veil").className = "paused";
+  const addPBtn = (parent, icon, label, fn, cls = "") => {
+    const b = button("", fn, parent);
+    b.className = "pzBtn " + cls;
+    b.innerHTML = `<i>${icon}</i><span>${label}</span>`;
+    return b;
+  };
+  const mainHost = $("pzMain");
+  const gridHost = $("pzGrid");
+  const footHost = $("pzFoot");
+  addPBtn(mainHost, "▶", "Resume Journey", close, "primary");
+  addPBtn(mainHost, "🗺", "World Map (M)", atlas, "mapHot");
+  addPBtn(gridHost, "📖", "Chapters", () => storyEngine?.openChapters());
+  addPBtn(gridHost, "📜", "Journal (J)", () => storyEngine?.openJournal("story"));
+  addPBtn(gridHost, "🏆", "Achievements", () => storyEngine?.openAchievements());
+  addPBtn(gridHost, "📷", "Photo Mode", () => { close(); storyEngine?.togglePhotoMode(); });
+  addPBtn(gridHost, "⚔", "Side Quests", () => {
+    panel("Side Quests & Tools", "<small>EXPLORATION EXTRAS</small>", pause);
+    for (let [t2, fn2] of [
+      ["Side Quests (10)", () => expansion?.missionsMenu(pause)],
+      ["Inventory", inventory],
+      ["Character", character],
+      ["Progress", progress],
+      ["Save Slots", slots],
+      ["Controls", () => controls(pause)],
+    ]) button(t2, fn2);
+  });
+  addPBtn(gridHost, "⚙", "Settings", () => settings(pause));
+  addPBtn(gridHost, "↺", "Checkpoint", () => { close(); storyEngine?.restartCheckpoint(); });
+  addPBtn(gridHost, isFull ? "⤓" : "⛶", isFull ? "Exit Full" : "Fullscreen", () => { toggleFull(); close(); });
+  addPBtn(footHost, "←", "Return to Main Menu", () => { save(); menu(); }, "exitBtn");
 }
 
 const jobs = ["A sack of pepper", "The grove trial", "Raid at South Gate"],
@@ -3906,7 +3945,7 @@ function menu() {
   button("Settings", () => settings(close), box);
   button("Credits", () => panel(
     "Credits",
-    "<p><b>The Monsoon Trail: Echoes of Bharat</b><br>Original Story Mode, Chapters, Journal, Dialogue & Mission Engine<br><br>Wildfire Games · Horse, tiger and lion · CC BY-SA 3.0<br>Microsoft Rocketbox via Avatar Studio · MIT<br>Poly Haven (terrain, stone, wood, plaster, foliage) · CC0<br>Quaternius · Character rigs & motion · CC0<br>Three.js · MIT · Cinzel · SIL OFL</p>",
+    "<p><b>Developer</b><br>Harshith Gowda M<br>📞 <a href='tel:8088824558' style='color:#ffe299'>8088824558</a> &nbsp;·&nbsp; ✉ <a href='mailto:harshithm140@gmail.com' style='color:#ffe299'>harshithm140@gmail.com</a></p><p><b>The Monsoon Trail: Echoes of Bharat</b><br>Original Story Mode, Chapters, Journal, Dialogue & Mission Engine<br><br>Wildfire Games · Horse, tiger and lion · CC BY-SA 3.0<br>Microsoft Rocketbox via Avatar Studio · MIT<br>Poly Haven (terrain, stone, wood, plaster, foliage) · CC0<br>Quaternius · Character rigs & motion · CC0<br>Three.js · MIT · Cinzel · SIL OFL</p>",
     close,
   ), box);
 }
