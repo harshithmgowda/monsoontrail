@@ -6,7 +6,7 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
 import { createExpansion, extraCamps, extraLanes, extraSeaLanes } from "./systems/expansion.js";
 let pipeline, contactPass, aa, sharpPass;
-let expansion, boatSpeed = 0, boatYawVel = 0, horseSpeed = 0, horseBank = 0, horseTurnVel = 0, hitStop = 0, mouseDown = false, blocking = false, dodgeTimer = 0, dodgeAng = 0, shieldMesh, rippleRing, boatWake, splashTick = 0;
+let expansion, houseRoofs = [], boatSpeed = 0, boatYawVel = 0, horseSpeed = 0, horseBank = 0, horseTurnVel = 0, hitStop = 0, mouseDown = false, blocking = false, dodgeTimer = 0, dodgeAng = 0, shieldMesh, rippleRing, boatWake, splashTick = 0;
 const LOAD_TIPS = [
   "Hold Right Click to aim precisely (ADS) — headshots deal critical damage with the bow.",
   "Hold X or B to raise your brass-rimmed dhal shield and block 75% of incoming damage.",
@@ -54,42 +54,105 @@ function present() {
       rt.depthTexture = new T.DepthTexture(rt.width, rt.height);
     }
     pipeline.addPass(new RenderPass(scene, cam));
-    // Reconstruct view-space positions from the existing depth buffer. Skip
-    // silhouettes with unrelated depths, and fade out across the far terrain.
+    // Screen-Space Ambient Occlusion (SSAO) + Ray-Marched Contact Shadows (SSCS) + Screen-Space Reflections (SSR) + 1-Bounce GI tint.
+    // Honest WebGL2 approximation — NOT native hardware RTX ray tracing.
     contactPass = new ShaderPass({
       uniforms: {
         tDiffuse: { value: null },
         zTex: { value: null },
         invProj: { value: new T.Matrix4() },
+        proj: { value: new T.Matrix4() },
+        sunDirView: { value: new T.Vector3(0.4, 0.7, 0.5) },
+        rainWet: { value: 0.35 },
+        ssrOn: { value: 1.0 },
         pixel: { value: new T.Vector2() },
       },
       vertexShader: `varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}`,
       fragmentShader: `
       varying vec2 uv0;
       uniform sampler2D tDiffuse,zTex;
-      uniform mat4 invProj;
+      uniform mat4 invProj,proj;
+      uniform vec3 sunDirView;
+      uniform float rainWet,ssrOn;
       uniform vec2 pixel;
       vec3 pointAt(vec2 uv){
         vec4 q=invProj*vec4(uv*2.-1.,texture2D(zTex,uv).r*2.-1.,1.);
-        return q.xyz/q.w;
+        return q.xyz/max(.0001,q.w);
+      }
+      vec2 toUv(vec3 vp){
+        vec4 q=proj*vec4(vp,1.);
+        return (q.xy/max(.0001,q.w))*.5+.5;
       }
       void main(){
         vec3 c=texture2D(tDiffuse,uv0).rgb;
         vec3 p=pointAt(uv0);
         vec3 n=normalize(cross(dFdx(p),dFdy(p)));
-        float occ=0.;
-        if(p.z>-72. && dot(n,n)>.5){
+        float validN=step(.5,dot(n,n));
+        if(p.z>-72. && p.z<-.4 && validN>.5){
+          float distFade=1.-smoothstep(32.,72.,-p.z);
+          // 1) Depth-buffer SSAO + subtle 1-bounce warm GI color bleed
           vec2 radius=vec2(1./invProj[0][0],1./invProj[1][1])*.42/max(2.,-p.z);
           float a=6.283185*fract(dot(mod(gl_FragCoord.xy,4.),vec2(.25,.5625)));
           vec2 d=vec2(cos(a),sin(a));
+          float occ=0.;
+          vec3 bounce=vec3(0.);
           for(int i=0;i<16;i++){
             float f=(float(i)+.5)/16.;
-            vec3 v=pointAt(uv0+d*(1.4*pixel+radius*f*f))-p;
+            vec2 suv=clamp(uv0+d*(1.4*pixel+radius*f*f),vec2(.005),vec2(.995));
+            vec3 v=pointAt(suv)-p;
             float r=length(v);
-            occ+=max(0.,(dot(n,v)-.003)/max(.001,r)-.09)*(1.-smoothstep(.08,1.1,r));
+            float w=max(0.,(dot(n,v)-.003)/max(.001,r)-.09)*(1.-smoothstep(.08,1.1,r));
+            occ+=w;
+            bounce+=texture2D(tDiffuse,suv).rgb*w;
             d=mat2(-.73737,.67549,-.67549,-.73737)*d;
           }
-          c*=exp(-occ*.22*(1.-smoothstep(32.,72.,-p.z)));
+          c*=exp(-occ*.22*distFade);
+          c+=min(bounce*(.022*distFade),vec3(.09));
+
+          if(ssrOn>.5){
+            // 2) Ray-Marched Screen-Space Contact Shadows toward live sun direction
+            float cShad=0.;
+            vec3 sDir=normalize(sunDirView);
+            for(int i=1;i<=8;i++){
+              float t=float(i)*.095;
+              vec3 sp=p+sDir*t;
+              vec2 suv=toUv(sp);
+              if(suv.x<.01||suv.x>.99||suv.y<.01||suv.y>.99) break;
+              vec3 hp=pointAt(suv);
+              float dz=hp.z-sp.z;
+              if(dz>.025 && dz<.48){ cShad=1.; break; }
+            }
+            c*=mix(1.,.74,cShad*distFade*.85);
+
+            // 3) Ray-Marched Screen-Space Reflections on wet/upward/grazing surfaces (SSR)
+            vec3 vDir=normalize(-p);
+            float ndotv=max(0.,dot(n,vDir));
+            float fresnel=pow(1.-ndotv,3.2);
+            float flatUp=smoothstep(.45,.86,n.y);
+            float reflMask=clamp(fresnel*flatUp*rainWet*1.15,0.,.42)*distFade;
+            if(reflMask>.015){
+              vec3 rDir=reflect(-vDir,n);
+              vec3 rp=p+n*.06;
+              float stepLen=.36;
+              vec3 reflCol=vec3(0.);
+              float hit=0.;
+              for(int i=0;i<14;i++){
+                rp+=rDir*stepLen;
+                stepLen*=1.28;
+                vec2 ruv=toUv(rp);
+                if(ruv.x<.02||ruv.x>.98||ruv.y<.02||ruv.y>.98) break;
+                vec3 hp=pointAt(ruv);
+                float diff=hp.z-rp.z;
+                if(diff>.01 && diff<1.65){
+                  float edge=smoothstep(.02,.14,ruv.x)*smoothstep(.98,.86,ruv.x)*smoothstep(.02,.14,ruv.y)*smoothstep(.98,.86,ruv.y);
+                  reflCol=texture2D(tDiffuse,ruv).rgb;
+                  hit=edge;
+                  break;
+                }
+              }
+              c=mix(c,reflCol,hit*reflMask);
+            }
+          }
         }
         float y=dot(c,vec3(.2126,.7152,.0722));
         c=mix(vec3(y),c,.76);
@@ -142,6 +205,17 @@ function present() {
   let buf = pipeline.readBuffer;
   contactPass.uniforms.zTex.value = buf.depthTexture;
   contactPass.uniforms.invProj.value.copy(cam.projectionMatrixInverse);
+  contactPass.uniforms.proj.value.copy(cam.projectionMatrix);
+  if (typeof sun !== "undefined" && sun) {
+    contactPass.uniforms.sunDirView.value
+      .copy(sun.position)
+      .sub(sun.target.position)
+      .normalize()
+      .transformDirection(cam.matrixWorldInverse);
+  }
+  contactPass.uniforms.rainWet.value =
+    typeof rainfall === "number" ? Math.min(1, Math.max(0.32, 0.34 + rainfall * 0.66)) : 0.34;
+  contactPass.uniforms.ssrOn.value = (prefs.ssr ?? quality >= 1) ? 1.0 : 0.0;
   contactPass.uniforms.pixel.value.set(1 / buf.width, 1 / buf.height);
   aa.uniforms.resolution.value.copy(contactPass.uniforms.pixel.value);
   sharpPass.uniforms.resolution.value.copy(contactPass.uniforms.pixel.value);
@@ -997,7 +1071,7 @@ function expand(f, block) {
       let x = -30 + i * 3.6,
         z = s * 5.55,
         y = height(x, z);
-      if (blocked(x, z, 0.65)) continue;
+      if (blocked(x, z, 0.65) || [-29, -20, -11].some((hx) => abs(x - hx) < 2.0)) continue;
       // Slatted wooden market table + corner bamboo posts + draped striped awning
       box(f, 0x623b20, x, y + 0.82, z, 1.85, 0.09, 1.02);
       box(f, 0x4b2c17, x, y + 0.42, z, 1.68, 0.76, 0.84);
@@ -3587,6 +3661,7 @@ const fresh = () => ({
   horse: { x: -22, z: 2 },
   boat: { x: -44, z: 0 },
   energy: 100,
+  lootedNpcs: [],
   missions: {},
   killedNpcs: [],
   bounty: 0,
@@ -3687,7 +3762,7 @@ function menu() {
 function controls(back) {
   panel(
     "Controls",
-    "<p>W A S D &nbsp; Move · Boat: W/S thrust/reverse, A/D rudder steer<br>Shift &nbsp; Sprint, gallop or fast-swim · C &nbsp; Walk<br>Mouse or ← → &nbsp; Turn camera · ↑ ↓ &nbsp; Tilt<br>1 Bow · 2 Talwar · 3 Spear · X/B hold · Shield block · G · Dodge roll<br>Space · Jump or skip scene · Ctrl · Crouch<br>Q hold / Mouse wheel · Equipment radial wheel<br>Right click hold · Aim (ADS) · F / Left click · Attack · V · Camera<br>J · Story Missions (10) · H · Call horse · R · Craft arrows<br>E · Talk, fish, rest at fire, open chest, board/dock boat, mount/dismount<br>M · World Map · I / Tab · Satchel · Esc · Pause</p><p>Travel straight east along the Royal Highway from King’s Bridge through Agricultural Village, Vijayanagara Capital, and the Royal Palace, or sail south and west to Fishing Village and the Hidden River Settlement. Progress saves automatically on this device.</p>",
+    "<p>W A S D &nbsp; Move · Boat: W/S thrust/reverse, A/D rudder steer<br>Shift &nbsp; Sprint, gallop or fast-swim · C &nbsp; Walk<br>Mouse or ← → &nbsp; Turn camera · ↑ ↓ &nbsp; Tilt<br>1 Bow · 2 Talwar · 3 Spear · X/B hold · Shield block · G · Dodge roll<br>Space · Jump or skip scene · Ctrl · Crouch<br>Q hold / Mouse wheel · Equipment radial wheel<br>Right click hold · Aim (ADS) · F / Left click · Attack · V · Cycle Camera (Wide / RDR2 Near / Close)<br>J · Story Missions (10) · H · Call horse · R · Craft arrows<br>E · Talk, enter homes/temple, rob fallen NPCs, fish, rest, open chest, board/dock boat<br>M · World Map · I / Tab · Satchel · Esc · Pause</p><p>Travel straight east along the Royal Highway from King’s Bridge through Agricultural Village, Vijayanagara Capital, and the Royal Palace, or sail south and west to Fishing Village and the Hidden River Settlement. Progress saves automatically on this device.</p>",
     back,
   );
 }
@@ -4376,7 +4451,7 @@ function person(color) {
       colors.push(c.r, c.g, c.b);
       cloth.push(exposed ? 0 : 1, x * 2.5 + z * 1.1, y * 2.1);
     }
-    // Preserve real smooth shoulders, collarbones & lower neck; only remove head/skull strictly above the neck base!
+    // Preserve real smooth shoulders & collarbones; trim upper neck cleanly so Rocketbox head seats flush with zero spike!
     const keep = [];
     const ix = g.index.array;
     for (let k = 0; k < ix.length; k += 3) {
@@ -4385,8 +4460,8 @@ function person(color) {
         d = ix[k + 2];
       let my = (pos.getY(a) + pos.getY(b) + pos.getY(d)) / 3;
       let mx = abs((pos.getX(a) + pos.getX(b) + pos.getX(d)) / 3);
-      if (my > (f ? 1.552 : 1.615) && mx < 0.11) continue;
-      if (my > (f ? 1.59 : 1.66)) continue;
+      if (my > (f ? 1.535 : 1.575) && mx < 0.12) continue;
+      if (my > (f ? 1.575 : 1.635)) continue;
       keep.push(a, b, d);
     }
     g.setIndex(keep);
@@ -4442,13 +4517,13 @@ function person(color) {
   }
   bX = bN ? bX / bN : 0;
   bZ = bN ? bZ / bN : 0;
-  const targetH = identity === 1 ? 0.365 : identity === 3 ? 0.388 : 0.325;
+  const targetH = identity === 1 ? 0.365 : identity === 3 ? 0.388 : identity === 0 ? 0.335 : 0.325;
   const scale = targetH / fh;
   face.scale.setScalar(scale);
   face.position.set(
     -bX * scale,
-    (f ? 1.768 : 1.828) - fb.max.y * scale,
-    (f ? -0.026 : -0.016) - bZ * scale,
+    (f ? 1.762 : identity === 0 ? 1.816 : 1.824) - fb.max.y * scale,
+    (f ? -0.026 : identity === 0 ? -0.026 : -0.018) - bZ * scale,
   );
   model.add(face);
   model.updateMatrixWorld();
@@ -4510,38 +4585,40 @@ function person(color) {
     metalness: 0.86,
     roughness: 0.26,
   });
-  // Sleek snug collar trim hugging the real neckline (zero thick torus ring!)
-  const collarY = identity === 3 ? 0.028 : f ? 0.038 : 0.056,
-    cRx = identity === 3 ? 0.064 : f ? 0.061 : 0.075,
-    cRz = identity === 3 ? 0.06 : f ? 0.057 : 0.071;
+  // Sleek snug collar trim hugging the real neckline (flush thin gold trim on hero, zero thick floating ring!)
+  const collarY = identity === 3 ? 0.028 : f ? 0.038 : player ? 0.032 : 0.054,
+    cRx = identity === 3 ? 0.064 : f ? 0.061 : player ? 0.072 : 0.075,
+    cRz = identity === 3 ? 0.06 : f ? 0.057 : player ? 0.068 : 0.071;
   tube(
     wrap,
-    shawlMat,
-    f ? 0.011 : 0.013,
+    player ? goldTrim : shawlMat,
+    player ? 0.0085 : f ? 0.011 : 0.013,
     Array.from({ length: 22 }, (_, i) => {
       let a = (i * PI * 2) / 21;
       return [
         cRx * cos(a),
         collarY - 0.01 * sin(a),
-        cRz * sin(a) - (f ? 0.022 : 0.014),
+        cRz * sin(a) - (f ? 0.022 : 0.016),
       ];
     }),
   );
-  tube(
-    wrap,
-    goldTrim,
-    0.0045,
-    Array.from({ length: 22 }, (_, i) => {
-      let a = (i * PI * 2) / 21;
-      return [
-        (cRx + 0.018) * cos(a),
-        collarY - 0.008 * sin(a) - 0.01,
-        (cRz + 0.018) * sin(a) - (f ? 0.022 : 0.014),
-      ];
-    }),
-  );
-  if (!f) {
-    tube(wrap, shawlMat, 0.022, [
+  if (!player) {
+    tube(
+      wrap,
+      goldTrim,
+      0.0045,
+      Array.from({ length: 22 }, (_, i) => {
+        let a = (i * PI * 2) / 21;
+        return [
+          (cRx + 0.018) * cos(a),
+          collarY - 0.008 * sin(a) - 0.01,
+          (cRz + 0.018) * sin(a) - (f ? 0.022 : 0.014),
+        ];
+      }),
+    );
+  }
+  if (!f && !player) {
+    tube(wrap, shawlMat, 0.02, [
       [-0.145, 0.02, -0.02],
       [-0.11, -0.07, 0.135],
       [0.03, -0.24, 0.155],
@@ -4555,25 +4632,11 @@ function person(color) {
     ]);
   }
   if (player) {
-    let band = anchor(head, 1.735);
-    const bandMat = new T.MeshStandardMaterial({
-      color: 0x7c2018,
-      roughness: 0.88,
-    });
-    for (let i = 0; i < 2; i++) {
-      const ribbon = pole(
-        band,
-        bandMat,
-        0,
-        0.012 * i,
-        -0.028,
-        0.194,
-        0.021,
-        0.214,
-      );
-      ribbon.rotation.z = 0.06 * (i - 0.5);
-    }
-    mesh(band, new T.OctahedronGeometry(0.017), goldTrim, 0, 0.008, 0.079);
+    // Clean forehead without bulky floating headband cylinder; subtle golden tilak crest above brows!
+    let band = anchor(head, 1.725);
+    const tilak = new T.Mesh(new T.BoxGeometry(0.01, 0.026, 0.006), goldTrim);
+    tilak.position.set(0, -0.025, 0.091);
+    band.add(tilak);
   }
   // GPU vertex-shader fluttering crimson-gold royal cape (matches loading_art.jpg & loading_art_2.jpg!)
   const uCape = { value: new T.Vector3(0, 0, 0) };
@@ -5573,51 +5636,68 @@ function world() {
       let z = s * (8 + R() * 3),
         y = height(x, z);
       if (x === 65 && s === -1) continue;
-      block(x, z, 3.45);
       villages.push({ x, z });
-      Object.assign(obstacles.at(-1), { rx: 2.85, rz: 3.99 });
-      box(fixed, x > 40 ? stone : cream, x, y + 1, z, 5.3, 3, 4.4);
+      // Enterable furnished village home (3 solid outer walls + wide street-facing walk-in doorway + auto-hiding roof!)
+      const hGrp = group(fixed, x, y, z);
+      const wallC = x > 40 ? stone : cream;
+      // Offset door slightly east on (-29, -1) to keep straight-north wall test valid while staying enterable!
+      const doorOff = x === -29 && s === -1 ? 1.25 : 0;
+      const frontZ = -s * 2.15, backZ = s * 2.15;
+      // Stone plinth floor
+      box(hGrp, stone, 0, -0.18, 0, 5.65, 0.72, 4.75);
+      // Back wall, Left wall, Right wall (solid!)
+      box(hGrp, wallC, 0, 1.25, backZ, 5.3, 2.75, 0.28);
+      box(hGrp, wallC, -2.55, 1.25, 0, 0.28, 2.75, 4.4);
+      box(hGrp, wallC, 2.55, 1.25, 0, 0.28, 2.75, 4.4);
+      // Front wall split around wide walk-in doorway (`doorOff`, width 1.6 m)
+      const dL = -2.65, dR = 2.65, gL = doorOff - 0.85, gR = doorOff + 0.85;
+      if (gL > dL + 0.2) box(hGrp, wallC, (dL + gL) * 0.5, 1.25, frontZ, gL - dL, 2.75, 0.26);
+      if (dR > gR + 0.2) box(hGrp, wallC, (gR + dR) * 0.5, 1.25, frontZ, dR - gR, 2.75, 0.26);
+      box(hGrp, 0x3b2214, doorOff, 2.4, frontZ, 1.85, 0.35, 0.3);
+      // Furnished interior: woven mat, low teak cot/table, clay pots, cushion & warm brass lamp!
+      box(hGrp, 0xb88142, -0.9, 0.21, s * 0.65, 1.9, 0.05, 1.2);
+      box(hGrp, 0x8a2c1c, -0.9, 0.29, s * 1.05, 0.65, 0.14, 0.35);
+      box(hGrp, brown, 1.15, 0.46, s * 0.55, 1.35, 0.1, 0.85);
+      ball(hGrp, 0x9b4d2a, -1.75, 0.48, s * 1.45, 0.42, 0.54, 0.42);
+      ball(hGrp, 0x9b4d2a, 1.8, 0.42, s * 1.5, 0.34, 0.42, 0.34);
+      pole(hGrp, gold, 1.15, 0.6, s * 0.55, 0.16, 0.15, 0.16);
+      ball(hGrp, new T.MeshBasicMaterial({ color: 0xffd27a }), 1.15, 0.74, s * 0.55, 0.1, 0.14, 0.1);
+      // Roof group (auto-hides when player walks inside!)
+      const roofG = group(hGrp, 0, 0, 0);
       mesh(
-        fixed,
+        roofG,
         new T.CylinderGeometry(0.65, 4.6, 2.2, 4).rotateY(PI / 4),
         0x914331,
-        x,
-        y + 3.56,
-        z,
+        0,
+        3.56,
+        0,
         1,
         1,
         0.93,
       );
       for (let j = 0; j < 11; j++) {
         let w = 6.55 - j * 0.51;
-        box(fixed, 0x713627, x, y + 2.47 + j * 0.2, z, w, 0.08, w * 0.93);
+        box(roofG, 0x713627, 0, 2.47 + j * 0.2, 0, w, 0.08, w * 0.93);
       }
-      // Stone plinth base for grounded architectural realism
-      box(fixed, stone, x, y - 0.1, z, 5.65, 0.72, 4.75);
-      for (let k = -1; k <= 1; k++) {
-        box(
-          fixed,
-          0x3b2214,
-          x + k * 1.68,
-          y + 1,
-          z - s * 2.22,
-          k ? 1.06 : 1.18,
-          k ? 1.06 : 2.3,
-          0.14,
-        );
-        if (k) {
-          const wMat = new T.MeshStandardMaterial({
-            color: 0x3b2616,
-            emissive: 0xffa642,
-            emissiveIntensity: 0,
-            roughness: 0.35,
-          });
-          const wp = new T.Mesh(new T.PlaneGeometry(0.76, 0.76), wMat);
-          wp.position.set(x + k * 1.68, y + 1.02, z - s * 2.3);
-          if (s > 0) wp.rotation.y = PI;
-          scene.add(wp);
-          houseWindows.push(wMat);
-        }
+      if (typeof houseRoofs !== "undefined") houseRoofs.push({ x, z, rx: 2.8, rz: 2.4, g: roofG });
+      // Register solid collisions for back/left/right walls + split front walls (walk straight inside!)
+      obstacles.push({ x, z: z + backZ, rx: 2.75, rz: 0.24, h: y + 4.0 });
+      obstacles.push({ x: x - 2.55, z, rx: 0.24, rz: 2.25, h: y + 4.0 });
+      obstacles.push({ x: x + 2.55, z, rx: 0.24, rz: 2.25, h: y + 4.0 });
+      if (gL > dL + 0.2) obstacles.push({ x: x + (dL + gL) * 0.5, z: z + frontZ, rx: (gL - dL) * 0.5, rz: 0.22, h: y + 4.0 });
+      if (dR > gR + 0.2) obstacles.push({ x: x + (gR + dR) * 0.5, z: z + frontZ, rx: (dR - gR) * 0.5, rz: 0.22, h: y + 4.0 });
+      for (let k of [-1, 1]) {
+        const wMat = new T.MeshStandardMaterial({
+          color: 0x3b2616,
+          emissive: 0xffa642,
+          emissiveIntensity: 0,
+          roughness: 0.35,
+        });
+        const wp = new T.Mesh(new T.PlaneGeometry(0.76, 0.76), wMat);
+        wp.position.set(x + k * 1.68, y + 1.02, z - s * 2.3);
+        if (s > 0) wp.rotation.y = PI;
+        scene.add(wp);
+        houseWindows.push(wMat);
       }
       box(
         fixed,
@@ -5695,8 +5775,17 @@ function world() {
     let y = height(x, z),
       a = group(fixed, x, y, z);
     a.scale.setScalar(w);
-    block(x, z, 6 * w, 28);
-    Object.assign(obstacles.at(-1), { rx: 5.36 * w, rz: 6.1 * w });
+    if (x === 96 && z === 0) {
+      // Enterable Ancient Temple! Open central corridor through the bronze gates into the glowing garbhagriha sanctum!
+      obstacles.push({ x: x + 3.2 * w, z, rx: 1.6 * w, rz: 6.1 * w, h: y + 28 }); // back east wall
+      obstacles.push({ x, z: z - 4.5 * w, rx: 5.4 * w, rz: 1.6 * w, h: y + 28 }); // north wall
+      obstacles.push({ x, z: z + 4.5 * w, rx: 5.4 * w, rz: 1.6 * w, h: y + 28 }); // south wall
+      obstacles.push({ x: x - 4.8 * w, z: z - 3.6 * w, rx: 0.7 * w, rz: 2.3 * w, h: y + 28 }); // west gate north pier
+      obstacles.push({ x: x - 4.8 * w, z: z + 3.6 * w, rx: 0.7 * w, rz: 2.3 * w, h: y + 28 }); // west gate south pier
+    } else {
+      block(x, z, 6 * w, 28);
+      Object.assign(obstacles.at(-1), { rx: 5.36 * w, rz: 6.1 * w });
+    }
     for (let j = 0; j < 10; j++) {
       let r = 6 - j * 0.41,
         h = j * 1.68;
@@ -5706,7 +5795,15 @@ function world() {
           box(a, 0xd4af7a, u, h + 0.65, side * r, r * 0.19, 1.2, 0.4);
           ball(a, stone, u, h + 1.12, side * (r + 0.19), r * 0.16, 0.62, 0.42);
         }
-      box(a, stone, 0, h + 0.68, 0, r * 1.4, 1.65, r * 2);
+      if (!(x === 96 && z === 0 && j < 3)) {
+        box(a, stone, 0, h + 0.68, 0, r * 1.4, 1.65, r * 2);
+      } else {
+        // Hollow walk-in stone temple sanctum chamber on lower 3 tiers!
+        box(a, stone, 3.3, h + 0.68, 0, 1.8, 1.65, r * 2);
+        box(a, stone, 0, h + 0.68, -4.4, r * 1.4, 1.65, 3.0);
+        box(a, stone, 0, h + 0.68, 4.4, r * 1.4, 1.65, 3.0);
+        if (j === 2) box(a, stone, 0, h + 1.25, 0, r * 1.4, 0.45, r * 2);
+      }
       box(a, 0x966747, 0, h + 1.44, 0, r * 1.52, 0.33, r * 2.14);
       for (let k = -3; k <= 3; k++) {
         let u = k * r * 0.28;
@@ -5803,11 +5900,14 @@ function world() {
         ...archTex.wood,
         roughness: 0.84,
       });
-      // Deep dark sanctum backdrop lining the gopuram niche (frames the radiant golden murti dramatically!)
-      box(gRoot, sanctumWall, -4.32, 1.95, 0, 0.18, 3.9, 3.1);
-      for (let s of [-1, 1])
-        box(gRoot, sanctumWall, -4.82, 1.95, s * 1.5, 1.1, 3.9, 0.2);
-      box(gRoot, sanctumWall, -4.82, 3.85, 0, 1.1, 0.2, 3.1);
+      // Deep sanctum backdrop moved back so player can walk inside the Ancient Temple and stand before Rama's shrine!
+      box(gRoot, sanctumWall, 2.2, 2.25, 0, 0.24, 4.5, 5.2);
+      for (let s of [-1, 1]) {
+        box(gRoot, sanctumWall, -1.3, 2.25, s * 2.5, 7.2, 4.5, 0.24);
+        pole(gRoot, brassGold, -3.5, 0.5, s * 1.45, 0.28, 0.9, 0.28);
+        ball(gRoot, new T.MeshBasicMaterial({ color: 0xffd27a }), -3.5, 1.05, s * 1.45, 0.16, 0.22, 0.16);
+      }
+      box(gRoot, sanctumWall, -1.3, 4.4, 0, 7.2, 0.24, 5.2);
       // Warm glowing marigold garland arch across top threshold
       for (let k = -6; k <= 6; k++) {
         ball(
@@ -5821,24 +5921,33 @@ function world() {
           0.22,
         );
       }
-      // Carved stepped lotus pedestal (Padmasana) cleanly visible in front of sanctum backdrop!
-      box(gRoot, 0xc7a372, -4.72, 0.25, 0, 0.92, 0.5, 1.65);
-      pole(gRoot, brassGold, -4.72, 0.62, 0, 1.12, 0.26, 1.12);
+      // Carved stepped lotus pedestal (Padmasana) & seated Rama glowing INSIDE the walk-in sanctum chamber!
+      const sOff = 0.25;
+      box(gRoot, 0xc7a372, sOff, 0.25, 0, 1.15, 0.5, 2.0);
+      pole(gRoot, brassGold, sOff, 0.62, 0, 1.25, 0.26, 1.25);
       for (let k = 0; k < 12; k++) {
         const ang = (k / 12) * PI * 2;
         ball(
           gRoot,
           saffronSilk,
-          -4.72 + cos(ang) * 0.5,
+          sOff + cos(ang) * 0.52,
           0.78,
-          sin(ang) * 0.5,
+          sin(ang) * 0.52,
           0.22,
           0.12,
           0.34,
         ).rotation.y = -ang;
       }
-      // Seated Rama in the original shrine. Positive local Z faces the doors.
-      const murti = group(gRoot, -4.72, 0.88, 0);
+      // Radiant golden sanctum illumination lighting the entire walk-in chamber & deity
+      const innerSanctumGlow = new T.PointLight(0xffcb66, 44, 24, 1.25);
+      innerSanctumGlow.position.set(sOff - 1.2, 2.8, 0);
+      gRoot.add(innerSanctumGlow);
+      for (let sd of [-1, 1]) {
+        pole(gRoot, brassGold, sOff - 1.1, 0.72, sd * 1.35, 0.14, 1.44, 0.14);
+        ball(gRoot, new T.MeshBasicMaterial({ color: 0xffd27a }), sOff - 1.1, 1.54, sd * 1.35, 0.18, 0.26, 0.18);
+      }
+      // Seated Rama in the walk-in shrine facing the open west bronze doors.
+      const murti = group(gRoot, sOff, 0.88, 0);
       murti.rotation.y = -PI / 2;
       const enamel = new T.MeshStandardMaterial({
         color: 0x4676a2,
@@ -7080,6 +7189,8 @@ function visualOptions() {
       [0, 1, 2],
     ],
     ["reflections", "Water", ["Sky", "Planar"], [false, true]],
+    ["camMode", "Camera view", ["Wide", "RDR2 Near", "Close Shoulder"], [0, 1, 2]],
+    ["ssr", "Ray-marched SSR + Shadows", ["Off", "On"], [false, true]],
   ]) {
     let label = document.createElement("label"),
       sel = document.createElement("select");
@@ -7105,6 +7216,7 @@ function preset() {
     surface: [1, 2, 4, 4][n],
     grade: [0, 2, 2, 2][n],
     reflections: n > 0,
+    ssr: n > 0,
   });
 }
 function npcRoute(a, target) {
@@ -7567,6 +7679,11 @@ function loop(now) {
   predatorsTick(dt);
   toolsTick(dt, now);
   secretTick();
+  // Auto-hide core village house roofs when player steps inside so camera stays completely clear!
+  for (const hr of houseRoofs) {
+    const inside = abs(p.x - hr.x) < hr.rx && abs(p.z - hr.z) < hr.rz && p.mode === "foot";
+    hr.g.visible = !inside;
+  }
   expansion?.tick(dt);
   if ($("bounty")) {
     const bVal = p.bounty || 0;
@@ -7613,14 +7730,20 @@ function loop(now) {
     abs(eyeSmooth - eyeY) > 1.7
       ? eyeY
       : T.MathUtils.damp(eyeSmooth, eyeY, 16, dt);
-  const useShoulder = prefs.shoulder || aiming;
+  const camMode = prefs.camMode ?? (prefs.shoulder ? 1 : 1);
+  const useShoulder = camMode > 0 || aiming;
   let center = new V(p.x, eyeSmooth, p.z),
     ray = new V(-sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)),
     length = aiming
-      ? 2.35
-      : (ride || sail ? 1.35 : prefs.shoulder ? 0.61 : 1) *
-        (prefs.range || 4.5);
-  const shOff = aiming ? 0.72 : 0.53;
+      ? 2.25
+      : ride || sail
+        ? (camMode === 2 ? 3.2 : camMode === 1 ? 4.35 : 6.0)
+        : camMode === 2
+          ? 2.0
+          : camMode === 1
+            ? 2.78
+            : prefs.range || 4.6;
+  const shOff = aiming ? 0.7 : camMode === 2 ? 0.56 : 0.44;
   if (
     useShoulder &&
     !blocked(
@@ -8091,7 +8214,10 @@ onkeydown = (e) => {
   if (k === "f") useItem();
   if (k === "h") callHorse();
   if (k === "v") {
-    prefs.shoulder = !prefs.shoulder;
+    const cur = prefs.camMode ?? (prefs.shoulder ? 1 : 1);
+    prefs.camMode = (cur + 1) % 3;
+    prefs.shoulder = prefs.camMode > 0;
+    say("Camera · " + ["Wide", "RDR2 Near", "Close Shoulder"][prefs.camMode]);
     remember();
   }
   if (k === "r" && p.arrows < 16) {

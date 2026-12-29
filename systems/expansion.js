@@ -112,6 +112,7 @@ export function createExpansion(api) {
     const p = getP();
     p.missions ??= {};
     p.killedNpcs ??= [];
+    p.lootedNpcs ??= [];
     p.bounty ??= 0;
     p.chests ??= [];
     p.rescued ??= 0;
@@ -424,17 +425,28 @@ export function createExpansion(api) {
       }
     }
 
-    // 1. Fishing Village (-88, 125) — coastal stilt huts, drying nets, pier & dockable boat
+    // 1. Fishing Village (-88, 125) — enterable furnished stilt huts, drying nets, pier & dockable boat
     {
       const [cx, cz] = [-88, 125];
+      state.roofs ??= [];
       for (let i = 0; i < 4; i++) {
         const hx = cx + 8, hz = cz - 14 + i * 9, hy = height(hx, hz);
-        for (let sx of [-2, 2]) for (let sz of [-1.5, 1.5]) pole(scene, woodM, hx + sx, hy + 0.05, hz + sz, 0.2, 2.2, 0.2);
-        box(scene, plasterM, hx, hy + 2.0, hz, 4.6, 2.2, 3.8);
-        box(scene, woodM, hx - 2.34, hy + 1.6, hz, 0.12, 1.6, 0.9);
+        // Back/left/right solid walls + wide west-facing open doorway into furnished interior!
+        box(scene, stoneM, hx, hy - 0.1, hz, 4.9, 1.25, 4.1);
+        box(scene, plasterM, hx + 2.2, hy + 1.85, hz, 0.24, 2.7, 3.8);
+        box(scene, plasterM, hx, hy + 1.85, hz - 1.8, 4.4, 2.7, 0.24);
+        box(scene, plasterM, hx, hy + 1.85, hz + 1.8, 4.4, 2.7, 0.24);
+        box(scene, woodM, hx - 2.2, hy + 1.85, hz - 1.25, 0.24, 2.7, 1.2);
+        box(scene, woodM, hx - 2.2, hy + 1.85, hz + 1.25, 0.24, 2.7, 1.2);
+        box(scene, 0xb88142, hx + 0.5, hy + 0.58, hz - 0.5, 1.7, 0.06, 1.1);
+        ball(scene, 0x9b4d2a, hx + 1.5, hy + 0.88, hz + 1.1, 0.42, 0.52, 0.42);
+        ball(scene, new T.MeshBasicMaterial({ color: 0xffd27a }), hx + 0.8, hy + 0.86, hz - 0.5, 0.12, 0.16, 0.12);
         const rf = new T.Mesh(new T.CylinderGeometry(0.5, 4.1, 1.6, 4).rotateY(PI / 4), roofM);
-        rf.position.set(hx, hy + 3.8, hz); g_add(rf);
-        api.addBoxObstacle(hx, hz, 2.5, 2.1, hy + 4.5);
+        rf.position.set(hx, hy + 3.9, hz); g_add(rf);
+        state.roofs.push({ x: hx, z: hz, rx: 2.5, rz: 2.0, mesh: rf });
+        api.addBoxObstacle(hx + 2.2, hz, 0.24, 2.0, hy + 4.5);
+        api.addBoxObstacle(hx, hz - 1.8, 2.3, 0.24, hy + 4.5);
+        api.addBoxObstacle(hx, hz + 1.8, 2.3, 0.24, hy + 4.5);
       }
       for (let j = 0; j < 2; j++) {
         const nx = cx - 4, nz = cz - 6 + j * 12, ny = height(nx, nz);
@@ -465,9 +477,10 @@ export function createExpansion(api) {
       }
     }
 
-    // 3. Hidden River Settlement (-260, 290) — grounded plaster island hamlet with timber doors & plinths!
+    // 3. Hidden River Settlement (-260, 290) — enterable grounded island homes with furnished interiors!
     {
       const [cx, cz] = [-260, 290];
+      state.roofs ??= [];
       for (let j = 0; j < 18; j++) {
         const px = cx + 26 + j * 1.2;
         box(scene, woodM, px, 0.55, cz, 1.15, 0.16, 2.8);
@@ -475,14 +488,21 @@ export function createExpansion(api) {
       }
       for (let k = 0; k < 3; k++) {
         const hx = cx - 8 + k * 8, hz = cz - 9, hy = height(hx, hz);
-        // Solid stone foundation buried into terrain so no hut ever floats!
         box(scene, stoneM, hx, hy - 0.15, hz, 4.9, 1.3, 4.3);
-        box(scene, plasterM, hx, hy + 1.85, hz, 4.4, 2.8, 3.8);
-        box(scene, woodM, hx, hy + 1.4, hz + 1.94, 1.1, 1.85, 0.14);
-        box(scene, new T.MeshBasicMaterial({ color: 0xffc86b }), hx + 1.25, hy + 1.75, hz + 1.93, 0.55, 0.55, 0.08);
+        box(scene, plasterM, hx, hy + 1.85, hz - 1.8, 4.4, 2.8, 0.24);
+        box(scene, plasterM, hx - 2.1, hy + 1.85, hz, 0.24, 2.8, 3.8);
+        box(scene, plasterM, hx + 2.1, hy + 1.85, hz, 0.24, 2.8, 3.8);
+        box(scene, plasterM, hx - 1.4, hy + 1.85, hz + 1.8, 1.45, 2.8, 0.24);
+        box(scene, plasterM, hx + 1.4, hy + 1.85, hz + 1.8, 1.45, 2.8, 0.24);
+        box(scene, 0xb88142, hx - 0.6, hy + 0.56, hz - 0.4, 1.7, 0.06, 1.1);
+        ball(scene, 0x9b4d2a, hx + 1.3, hy + 0.85, hz - 1.1, 0.4, 0.5, 0.4);
+        ball(scene, new T.MeshBasicMaterial({ color: 0xffd27a }), hx + 0.7, hy + 0.86, hz - 0.4, 0.12, 0.16, 0.12);
         const rf = new T.Mesh(new T.CylinderGeometry(0.4, 3.9, 1.65, 4).rotateY(PI / 4), roofM);
         rf.position.set(hx, hy + 3.95, hz); rf.castShadow = true; scene.add(rf);
-        api.addBoxObstacle(hx, hz, 2.4, 2.0, hy + 4);
+        state.roofs.push({ x: hx, z: hz, rx: 2.3, rz: 2.0, mesh: rf });
+        api.addBoxObstacle(hx, hz - 1.8, 2.3, 0.24, hy + 4);
+        api.addBoxObstacle(hx - 2.1, hz, 0.24, 2.0, hy + 4);
+        api.addBoxObstacle(hx + 2.1, hz, 0.24, 2.0, hy + 4);
       }
       addBoat(-212, 290);
     }
@@ -839,17 +859,17 @@ export function createExpansion(api) {
     spawnHitSparks(a.o.position, 0xff7043);
     sfxWeapon(1);
     if (a.hp <= 0) {
-      // Non-graphic defeat: gently collapse/kneel and drop silver pouch
+      // Non-graphic defeat: gently collapse and leave unlooted pouch so player can choose to Rob (−20 honor)!
       a.dead = true;
+      a.looted = false;
       a.state = "Fallen";
       a.o.rotation.x = 1.48;
       a.o.position.y = floor(a.x, a.z) + 0.14;
       if (!p.killedNpcs.includes(a.name)) p.killedNpcs.push(a.name);
-      p.silver += 10;
       p.bounty = (p.bounty || 0) + 25;
       state.bountyCool = 14;
       honor(-35, "Crime witness");
-      say(a.name + " defeated · +10 silver · Bounty " + p.bounty);
+      say(a.name + " defeated · Approach & press E to rob · Bounty " + p.bounty);
       alertWitnessesAndGuards(a.x, a.z);
     } else {
       a.state = "Fleeing";
@@ -1212,9 +1232,26 @@ export function createExpansion(api) {
       say("Roadside ambush! Bandits block the Royal Highway!");
     }
 
-    // Fleeing witness NPCs stagger briefly on hit before running safely away
+    // Rob defeated civilian NPCs (reduces Honor & raises Bounty!)
     for (let r of residents) {
-      if (r.dead) { r.o.rotation.x = 1.48; r.o.position.y = floor(r.x, r.z) + 0.14; continue; }
+      if (r.dead) {
+        r.o.rotation.x = 1.48;
+        r.o.position.y = floor(r.x, r.z) + 0.14;
+        if (!r.looted && !p.lootedNpcs.includes(r.name) && p.mode === "foot" && dist(r, p) < 3.6) {
+          setFocus(["Rob " + r.name + " (−20 honor)", () => {
+            r.looted = true;
+            if (!p.lootedNpcs.includes(r.name)) p.lootedNpcs.push(r.name);
+            const amt = 24;
+            p.silver += amt;
+            p.bounty = (p.bounty || 0) + 10;
+            honor(-20, "Robbed " + r.name);
+            chime(587);
+            say("Robbed " + r.name + " · +" + amt + " silver · −20 honor");
+            save();
+          }]);
+        }
+        continue;
+      }
       if (t < (r.stun || 0)) { r.o.rotation.x = 0.22; continue; }
       r.o.rotation.x = 0;
       if (r.state === "Fleeing" && t < (r.fleeUntil || 0)) {
@@ -1248,6 +1285,7 @@ export function createExpansion(api) {
     state.missionTimer = 0;
     for (const r of residents) {
       r.dead = p.killedNpcs.includes(r.name);
+      r.looted = p.lootedNpcs.includes(r.name);
       r.hp = r.dead ? 0 : 3;
       r.fleeUntil = 0;
       r.o.rotation.x = r.dead ? 1.48 : 0;
