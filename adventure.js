@@ -165,9 +165,9 @@ function present() {
     pipeline.addPass(
       new UnrealBloomPass(
         new T.Vector2(innerWidth, innerHeight),
-        0.12,
-        0.38,
-        1.06,
+        0.075,
+        0.24,
+        1.22,
       ),
     );
     pipeline.addPass(new OutputPass());
@@ -219,7 +219,7 @@ function present() {
   contactPass.uniforms.pixel.value.set(1 / buf.width, 1 / buf.height);
   aa.uniforms.resolution.value.copy(contactPass.uniforms.pixel.value);
   sharpPass.uniforms.resolution.value.copy(contactPass.uniforms.pixel.value);
-  sharpPass.uniforms.amount.value = [0.18, 0.28, 0.36, 0.42][quality] ?? 0.32;
+  sharpPass.uniforms.amount.value = [0.24, 0.42, 0.52, 0.6][quality] ?? 0.48;
   pipeline.render();
 }
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
@@ -1153,29 +1153,48 @@ function terrainChart() {
   c.width = 1000;
   c.height = 680;
   let a = c.getContext("2d");
-  for (let i = 0; i < 1000; i += 2)
-    for (let j = 0; j < 680; j += 2) {
-      let x = i / 4 - 110,
-        z = j / 4 - 85,
-        y = height(x, z),
-        slope = y - height(x + 0.65, z + 0.65),
-        light = clamp(72 - y * 0.91 + slope * 13 + Math.random() * 4, 36, 84);
-      a.fillStyle =
-        y <= 0
-          ? "hsl(184 25% " + (36 + y * 1.7) + "%)"
-          : y < 1
-            ? "#e9d7a9"
-            : "hsl(" + (x > 53 ? 36 : 68) + " 29% " + light + "%)";
-      a.fillRect(i, j, 2, 2);
-      if (y > 3 && y % 2 < 0.16) {
-        a.fillStyle = "#5c412536";
-        a.fillRect(i, j, 2, 2);
+  const img = a.createImageData(1000, 680);
+  const d = img.data;
+  for (let j = 0; j < 680; j++) {
+    const z = j / 4 - 85;
+    const edgeY = Math.min(j, 679 - j);
+    for (let i = 0; i < 1000; i++) {
+      const x = i / 4 - 110;
+      const y = height(x, z);
+      const slope = clamp((y - height(x + 0.75, z + 0.75)) * 1.9, -10, 10);
+      const stain =
+        Math.sin(x * 0.045) * Math.cos(z * 0.041) * 5 +
+        Math.sin((x + z) * 0.11) * 2.5 +
+        (((i * 19 + j * 31) % 7) - 3) * 0.8;
+      let r, g, b;
+      if (y <= 0) {
+        const wave = abs(y) < 1.0 || (abs(y) > 2.2 && abs(y) < 2.65) || (abs(y) > 4.2 && abs(y) < 4.55);
+        r = wave ? 92 : 55;
+        g = wave ? 117 : 79;
+        b = wave ? 120 : 84;
+      } else if (y < 0.7) {
+        r = 62; g = 41; b = 24;
+      } else {
+        const e = clamp(y / 65, 0, 1);
+        const shade = slope + stain;
+        r = clamp(222 - e * 44 + shade, 128, 236);
+        g = clamp(202 - e * 52 + shade * 0.9, 108, 220);
+        b = clamp(156 - e * 54 + shade * 0.7, 74, 182);
+        if (y > 2.5 && (y % 4) < 0.28) {
+          r *= 0.78; g *= 0.74; b *= 0.68;
+        }
       }
+      const edge = Math.min(i, 999 - i, edgeY);
+      const alpha = edge < 28 ? Math.round((edge / 28) * 255) : 255;
+      const idx = (j * 1000 + i) * 4;
+      d[idx] = r; d[idx + 1] = g; d[idx + 2] = b; d[idx + 3] = alpha;
     }
+  }
+  a.putImageData(img, 0, 0);
   a.scale(4, 4);
   a.translate(110, 85);
   for (let t of forest) {
-    a.fillStyle = "#334f364f";
+    a.fillStyle = "rgba(68,78,44,0.22)";
     a.beginPath();
     a.arc(t.x, t.z, 0.9, 0, 7);
     a.fill();
@@ -1184,10 +1203,10 @@ function terrainChart() {
     a.beginPath();
     a.moveTo(x, z);
     a.lineTo(u, v);
-    a.strokeStyle = "#805337";
-    a.lineWidth = 1.13;
+    a.strokeStyle = "#3a2211";
+    a.lineWidth = 1.65;
     a.stroke();
-    a.strokeStyle = "#f7dfab";
+    a.strokeStyle = "#f2dfb0";
     a.lineWidth = 0.64;
     a.stroke();
   }
@@ -1335,9 +1354,15 @@ function updateRadar(goal, dt, moving, fast) {
         let h = height(tx + i - 100, tz + k - 100);
         b.fillStyle =
           h < 0
-            ? "#336168"
-            : "hsl(39 32% " + clamp(72 - h * 0.46, 42, 74) + "%)";
+            ? abs(h) < 1.1 ? "#5a7477" : "#3e575a"
+            : h < 0.65
+              ? "#5e4327"
+              : "hsl(38 38% " + clamp(79 - h * 0.62 + ((i * 7 + k * 11) % 4) - 1.5, 38, 82) + "%)";
         b.fillRect(i, k, 2, 2);
+        if (h > 3 && (h % 4) < 0.28) {
+          b.fillStyle = "rgba(56,36,18,0.28)";
+          b.fillRect(i, k, 2, 2);
+        }
       }
     miniTile = { x: tx, z: tz, c };
   }
@@ -1348,8 +1373,11 @@ function updateRadar(goal, dt, moving, fast) {
     a.beginPath();
     a.moveTo(u, v);
     a.lineTo(w, h);
-    a.lineWidth = 1.4;
-    a.strokeStyle = "#ddc58b";
+    a.lineWidth = 2.0;
+    a.strokeStyle = "#2b190c";
+    a.stroke();
+    a.lineWidth = 1.05;
+    a.strokeStyle = "#eedaa8";
     a.stroke();
   }
   for (let b of obstacles) {
@@ -1375,10 +1403,10 @@ function updateRadar(goal, dt, moving, fast) {
   a.moveTo(x, z);
   for (let n of course) a.lineTo(n.x, n.z);
   a.lineJoin = "round";
-  a.strokeStyle = "#522c20";
+  a.strokeStyle = "#220a07";
   a.lineWidth = 6 / scale;
   a.stroke();
-  a.strokeStyle = pin ? "#ec6842" : "#ffda61";
+  a.strokeStyle = pin ? "#c8231d" : "#e3a62e";
   a.lineWidth = 3 / scale;
   a.stroke();
   a.restore();
@@ -1457,34 +1485,75 @@ function atlas() {
     x = k < 0.313 ? 0 : clamp(x, -2000 + 625 / k, 2000 - 625 / k);
     z = clamp(z, -2000 + 425 / k, 2000 - 425 / k);
     a.setTransform(k, 0, 0, k, 625 - x * k, 425 - z * k);
-    a.fillStyle = "#233f3b";
+    // RDR2-inspired antique sepia-parchment map canvas
+    a.fillStyle = "#374f54";
     a.fillRect(-3300, -3000, 6600, 6000);
     country ??= worldChart();
     a.drawImage(country, -2000, -2000, 4000, 4000);
-    a.fillStyle = "rgba(18,30,32,0.38)";
+    a.drawImage(chart, -110, -85, 250, 170);
+    // Subtle seamless sepia fog-of-war tint over unexplored regions (no cell seam overlap!)
+    a.fillStyle = "rgba(38,26,15,0.40)";
     for (let i = -16; i < 16; i++)
       for (let j = -16; j < 16; j++)
         if (!p.explored[i + "," + j])
-          a.fillRect(i * 125 - 1, j * 125 - 1, 127, 127);
-    a.drawImage(chart, -110, -85, 250, 170);
+          a.fillRect(i * 125, j * 125, 125.5, 125.5);
     a.save();
     a.resetTransform();
-    const mv = a.createRadialGradient(625, 425, 310, 625, 425, 760);
-    mv.addColorStop(0, "rgba(12,22,22,0)");
-    mv.addColorStop(1, "rgba(8,18,18,0.58)");
+    // Warm parchment vignette + ornate RDR2 double-ruled ink border
+    const mv = a.createRadialGradient(625, 425, 300, 625, 425, 760);
+    mv.addColorStop(0, "rgba(218,192,140,0.03)");
+    mv.addColorStop(0.75, "rgba(38,24,14,0.22)");
+    mv.addColorStop(1, "rgba(18,11,7,0.68)");
     a.fillStyle = mv;
     a.fillRect(0, 0, 1250, 850);
-    a.restore();
-    function label(s, u, v, size = 18, color = "#39291b") {
-      a.textAlign = "center";
-      a.font = "bold " + size / k + "px Georgia";
-      a.lineWidth = 4 / k;
-      a.strokeStyle = "#f3dfb3c9";
-      a.strokeText(s, u, v);
-      a.fillStyle = color;
-      a.fillText(s, u, v);
+    a.strokeStyle = "#c9a058aa"; a.lineWidth = 3; a.strokeRect(14, 14, 1222, 822);
+    a.strokeStyle = "#3b2312cc"; a.lineWidth = 1.5; a.strokeRect(21, 21, 1208, 808);
+    // Subtle antique compass rose in top-left corner
+    a.translate(78, 78);
+    a.strokeStyle = "#f2dfb0cc"; a.fillStyle = "#f2dfb0cc"; a.lineWidth = 1.4;
+    a.beginPath(); a.arc(0, 0, 32, 0, PI * 2); a.stroke();
+    a.beginPath(); a.arc(0, 0, 26, 0, PI * 2); a.stroke();
+    for (let r = 0; r < 8; r++) {
+      const ang = (r * PI) / 4, len = r % 2 ? 18 : 29;
+      a.beginPath();
+      a.moveTo(0, 0);
+      a.lineTo(sin(ang) * len, -cos(ang) * len);
+      a.lineTo(sin(ang + 0.25) * 7, -cos(ang + 0.25) * 7);
+      a.closePath();
+      a.fillStyle = r === 0 ? "#c83226" : r % 2 ? "#b69560" : "#f5e3b5";
+      a.fill();
     }
-    // Draw all outer road & sea-lane networks cleanly on the atlas
+    a.font = "bold 14px Georgia"; a.textAlign = "center"; a.fillStyle = "#fff1ca";
+    a.fillText("N", 0, -37);
+    a.restore();
+    function label(s, u, v, size = 18, color = "#24150a", tracked = false, halo = "#f3e2b7d9") {
+      a.textAlign = "center";
+      a.font = (tracked ? "italic bold " : "bold ") + size / k + "px Georgia";
+      a.lineWidth = (tracked ? 3.2 : 4.2) / k;
+      a.strokeStyle = halo;
+      if (tracked) {
+        const up = s.toUpperCase();
+        const gap = (size * 0.28) / k;
+        const widths = [...up].map((ch) => a.measureText(ch).width);
+        const total = widths.reduce((m, n) => m + n, 0) + gap * (up.length - 1);
+        let cx = u - total / 2;
+        for (let idx = 0; idx < up.length; idx++) {
+          const ch = up[idx];
+          const cw = widths[idx];
+          if (ch !== " ") {
+            a.strokeText(ch, cx + cw / 2, v);
+            a.fillStyle = color;
+            a.fillText(ch, cx + cw / 2, v);
+          }
+          cx += cw + gap;
+        }
+      } else {
+        a.strokeText(s, u, v);
+        a.fillStyle = color;
+        a.fillText(s, u, v);
+      }
+    }
+    // Draw RDR2 double-inked road & dashed sea-lane networks
     a.save();
     for (let [u, v, w, h2] of lanes) {
       const isSea = seaLanes.some(
@@ -1493,18 +1562,18 @@ function atlas() {
       a.beginPath();
       a.moveTo(u, v);
       a.lineTo(w, h2);
-      a.setLineDash(isSea ? [10 / k, 8 / k] : []);
-      a.strokeStyle = isSea ? "rgba(180,232,235,0.65)" : "#8c5733";
-      a.lineWidth = (isSea ? 2.2 : 3.2) / k;
+      a.setLineDash(isSea ? [9 / k, 8 / k] : []);
+      a.strokeStyle = isSea ? "rgba(214,234,236,0.68)" : "#2c180b";
+      a.lineWidth = (isSea ? 2.0 : 4.4) / k;
       a.stroke();
       if (!isSea) {
-        a.strokeStyle = "#f2d89c";
-        a.lineWidth = 1.6 / k;
+        a.strokeStyle = "#efe0b4";
+        a.lineWidth = 2.0 / k;
         a.stroke();
       }
     }
     a.setLineDash([]);
-    // Draw live RDR2 golden GPS route from player to active pin or mission target!
+    // Draw live RDR2 iconic GPS route: deep crimson for custom waypoint pin, antique gold for story!
     const routeGoal = pin || goalNow();
     if (routeGoal) {
       const pts = pathTo(p, routeGoal);
@@ -1516,28 +1585,36 @@ function atlas() {
       for (let q of pts) a.lineTo(q.x, q.z);
       a.lineJoin = "round";
       a.lineCap = "round";
-      a.strokeStyle = "#3e1d10";
-      a.lineWidth = 7.5 / k;
+      a.strokeStyle = "#220a07";
+      a.lineWidth = 8.4 / k;
       a.stroke();
-      a.strokeStyle = pin ? "#ff7744" : "#ffd858";
-      a.lineWidth = 4.2 / k;
+      a.strokeStyle = pin ? "#c8231d" : "#e3a62e";
+      a.lineWidth = 4.6 / k;
       a.stroke();
       a.restore();
       a.save();
       a.resetTransform();
       a.font = "bold 20px Georgia";
-      a.fillStyle = "#ffe088";
+      a.fillStyle = pin ? "#ff8a75" : "#ffe088";
       a.textAlign = "right";
       a.fillText(
         "Route · " +
           (rDist > 999
             ? (rDist / 1000).toFixed(2) + " km"
             : Math.round(rDist) + " m"),
-        1210,
-        48,
+        1206,
+        52,
       );
     }
     a.restore();
+    // Classic uppercase serif regional cartography headers (RDR2 atlas feel!)
+    if (k < 0.9) {
+      label("ARABIAN SEA", -920, -140, 17, "#d9e6e6", true, "rgba(22,36,40,0.75)");
+      label("SAHYADRI", 560, -1060, 15, "#2c1a0e", true, "rgba(243,226,183,0.78)");
+      label("VIJAYANAGARA", 840, 390, 16, "#2c1a0e", true, "rgba(243,226,183,0.78)");
+      if (k < 0.55)
+        label("ROYAL HIGHWAY", 560, 74, 10, "#3f2410", true, "rgba(243,226,183,0.76)");
+    }
     if (k >= 1.9)
       for (let [u, v, t] of [
         [-74, 36, "Arabian Sea"],
@@ -1604,9 +1681,7 @@ function atlas() {
     a.resetTransform();
     labelScreen();
     function labelScreen() {
-      a.font = "bold 25px Georgia";
-      a.fillStyle = "#fff3cc";
-      a.fillText("↑ N", 55, 49);
+      // Compass rose drawn in corner
     }
   }
   let zoom = (m) => {
@@ -3769,9 +3844,9 @@ function controls(back) {
 function settings(back) {
   panel(
     "Settings",
-    "<label>Graphics<select id=q><option>Low</option><option>Medium</option><option>High</option><option>Ultra</option></select></label><label>Volume<input type=range id=v min=0 max=1 step=.01 value=" +
+    "<label>Graphics<select id=q><option>Low</option><option>Medium</option><option>High</option><option>Ultra (HiDPI / 4K)</option></select></label><label>Volume<input type=range id=v min=0 max=1 step=.01 value=" +
       vol +
-      "></label><label>Sensitivity<input id=mouse type=range min=1 max=10 step=.1></label><label>Camera distance<input id=distance type=range min=3 max=8 step=.25></label><label>Shoulder view<input id=shoulder type=checkbox></label><label>Show FPS<input id=rate type=checkbox></label>",
+      "></label><label>Sensitivity<input id=mouse type=range min=1 max=10 step=.1></label><label>Camera distance<input id=distance type=range min=3 max=8 step=.25></label><label>Show FPS<input id=rate type=checkbox></label>",
     back,
   );
   visualOptions();
@@ -3798,7 +3873,6 @@ function settings(back) {
     remember();
   };
   for (let [id, k] of [
-    ["shoulder", "shoulder"],
     ["rate", "fps"],
   ]) {
     $(id).checked = prefs[k];
@@ -5470,37 +5544,84 @@ function stream() {
 }
 let country;
 function worldChart() {
+  // Fast ImageData 1000×1000 RDR2 antique parchment topographic atlas (4 m/px)
   let c = document.createElement("canvas");
-  c.width = c.height = 800;
+  c.width = c.height = 1000;
   let a = c.getContext("2d");
-  for (let i = 0; i < 800; i++)
-    for (let j = 0; j < 800; j++) {
-      let x = i * 5 - 2000,
-        z = j * 5 - 2000,
-        h = height(x, z);
-      a.fillStyle =
-        h < 0
-          ? "#376369"
-          : "hsl(" +
-            (x > 800 ? 37 : 61) +
-            " 33% " +
-            clamp(
-              78 -
-                h * 0.35 +
-                4 * (height(x + 2, z + 2) - h) +
-                Math.random() * 4,
-              31,
-              85,
-            ) +
-            "%)";
-      a.fillRect(i, j, 1, 1);
+  const img = a.createImageData(1000, 1000);
+  const d = img.data;
+  for (let j = 0; j < 1000; j++) {
+    const z = j * 4 - 2000;
+    for (let i = 0; i < 1000; i++) {
+      const x = i * 4 - 2000;
+      const h = height(x, z);
+      // Softly clamped hillshade avoids harsh diagonal ridge banding
+      const slope = clamp((h - height(x + 4, z + 4)) * 1.1, -6, 6);
+      const stain =
+        Math.sin(x * 0.0048) * Math.cos(z * 0.0042) * 7 +
+        Math.sin((x - z) * 0.011) * 4 +
+        Math.cos(x * 0.023 + z * 0.019) * 2.5 +
+        (((i * 19 + j * 31) % 7) - 3) * 0.8;
+      let r, g, b;
+      if (h < 0) {
+        // Inked coastal wave ripple contour bands around shorelines & islands
+        const coast =
+          abs(h) < 1.15 ||
+          (abs(h) > 2.4 && abs(h) < 2.95) ||
+          (abs(h) > 4.6 && abs(h) < 5.05);
+        r = coast ? 92 : 55;
+        g = coast ? 117 : 79;
+        b = coast ? 120 : 84;
+      } else if (h < 0.75) {
+        r = 62; g = 41; b = 24;
+      } else {
+        const elev = clamp(h / 95, 0, 1);
+        const shift = slope + stain;
+        r = clamp(222 - elev * 46 + shift, 130, 236);
+        g = clamp(202 - elev * 54 + shift * 0.9, 110, 220);
+        b = clamp(156 - elev * 56 + shift * 0.7, 74, 182);
+        // Subtle antique topographic contour iso-lines every 10 m, bolder every 30 m
+        const m10 = h % 10;
+        const m30 = h % 30;
+        if (h > 4 && m30 < 0.65) {
+          r *= 0.68; g *= 0.64; b *= 0.58;
+        } else if (h > 4 && m10 < 0.55) {
+          r *= 0.82; g *= 0.78; b *= 0.72;
+        }
+      }
+      const idx = (j * 1000 + i) * 4;
+      d[idx] = r; d[idx + 1] = g; d[idx + 2] = b; d[idx + 3] = 255;
     }
+  }
+  a.putImageData(img, 0, 0);
+  // Subtle antique rhumb lines radiating across the Arabian Sea
+  a.save();
+  a.strokeStyle = "rgba(218,228,226,0.10)";
+  a.lineWidth = 0.8;
+  const ox = 250, oy = 470;
+  for (let k = 0; k < 16; k++) {
+    const ang = (k * PI) / 8;
+    a.beginPath();
+    a.moveTo(ox, oy);
+    a.lineTo(ox + cos(ang) * 900, oy + sin(ang) * 900);
+    a.stroke();
+  }
+  // Subtle latitude / longitude cartographic graticule
+  a.strokeStyle = "rgba(56,38,20,0.08)";
+  for (let g = 100; g < 1000; g += 100) {
+    a.beginPath(); a.moveTo(g, 0); a.lineTo(g, 1000); a.stroke();
+    a.beginPath(); a.moveTo(0, g); a.lineTo(1000, g); a.stroke();
+  }
+  a.restore();
   for (let [x, z, X, Z] of lanes) {
     a.beginPath();
-    a.moveTo(400 + x / 5, 400 + z / 5);
-    a.lineTo(400 + X / 5, 400 + Z / 5);
-    a.strokeStyle = "#a05730";
-    a.lineWidth = 2;
+    a.moveTo(500 + x / 4, 500 + z / 4);
+    a.lineTo(500 + X / 4, 500 + Z / 4);
+    a.strokeStyle = "#3a2210";
+    a.lineWidth = 3.2;
+    a.stroke();
+    a.strokeStyle = "#ebd6a4";
+    a.lineWidth = 1.5;
     a.stroke();
   }
   return c;
@@ -6991,26 +7112,28 @@ function resize() {
   if (!renderer) return;
   cam.aspect = innerWidth / innerHeight;
   cam.updateProjectionMatrix();
-  renderer.setPixelRatio(
-    min(devicePixelRatio, [0.65, 1, 1.45, 2][quality] * resScale),
-  );
+  // Native / HiDPI / 4K-ready crisp pixel ratio (honest WebGL2 DPR scaling up to 2.0)
+  const targetDpr = [0.85, Math.min(devicePixelRatio, 1.25), Math.min(Math.max(devicePixelRatio, 1.0), 2.0), Math.min(Math.max(devicePixelRatio, 1.5), 2.0)][quality] ?? 1.25;
+  renderer.setPixelRatio(targetDpr * (quality === 0 ? resScale : 1));
   renderer.setSize(innerWidth, innerHeight);
   if (pipeline) {
     pipeline.setPixelRatio(renderer.getPixelRatio());
     pipeline.setSize(innerWidth, innerHeight);
   }
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.06;
   renderer.shadowMap.enabled = prefs.shade > 0;
   renderer.shadowMap.type =
     prefs.shade === 2 ? T.PCFShadowMap : T.PCFSoftShadowMap;
   renderer.toneMapping =
     prefs.grade === 0 ? T.NoToneMapping : T.ACESFilmicToneMapping;
   renderer.domElement.style.filter =
-    prefs.grade === 2 ? "contrast(1.025) saturate(1.18)" : "saturate(1.18)";
+    prefs.grade === 2 ? "contrast(1.04) saturate(1.16)" : "saturate(1.16)";
+  const maxAniso = Math.min(16, renderer.capabilities?.getMaxAnisotropy?.() || 8);
+  const wantAniso = Math.min(maxAniso, prefs.surface || 8);
   for (let t of [...textures, ...Object.values(archTex).flatMap(Object.values)])
-    if (t.anisotropy !== prefs.surface) {
-      t.anisotropy = prefs.surface;
+    if (t && t.anisotropy !== wantAniso) {
+      t.anisotropy = wantAniso;
       t.needsUpdate = true;
     }
   for (let { inst, i } of tiles)
@@ -7181,7 +7304,7 @@ function visualOptions() {
     ["cover", "Vegetation", ["Sparse", "Normal", "Dense"], [0.36, 0.7, 1]],
     ["reach", "View distance", ["Near", "Normal", "Far"], [0.65, 1, 1.6]],
     ["shade", "Shadows", ["Off", "Soft", "Sharp"], [0, 1, 2]],
-    ["surface", "Textures", ["Low", "Medium", "High"], [1, 2, 4]],
+    ["surface", "Texture Sharpness", ["Low", "Medium", "High (8x)", "Ultra (16x)"], [1, 4, 8, 16]],
     [
       "grade",
       "Post-processing",
@@ -7197,9 +7320,19 @@ function visualOptions() {
     label.textContent = title;
     sel.id = "opt-" + key;
     labels.forEach((str, i) => sel.add(new Option(str, "" + i)));
-    sel.selectedIndex = values.indexOf(prefs[key]);
+    const curVal = prefs[key];
+    let idx = values.indexOf(curVal);
+    if (idx < 0) {
+      if (key === "surface") idx = values.indexOf(8);
+      else if (key === "camMode") idx = prefs.shoulder ? 1 : 1;
+      else if (key === "ssr") idx = quality > 0 ? 1 : 0;
+      else idx = 0;
+      prefs[key] = values[idx];
+    }
+    sel.selectedIndex = idx;
     sel.onchange = () => {
       prefs[key] = values[sel.selectedIndex];
+      if (key === "camMode") prefs.shoulder = prefs.camMode > 0;
       remember();
       resize();
     };
@@ -7213,7 +7346,7 @@ function preset() {
     cover: [0.36, 0.7, 1, 1][n],
     reach: [0.65, 1, 1, 1.6][n],
     shade: [0, 1, 2, 2][n],
-    surface: [1, 2, 4, 4][n],
+    surface: [1, 4, 8, 16][n],
     grade: [0, 2, 2, 2][n],
     reflections: n > 0,
     ssr: n > 0,
@@ -7850,13 +7983,15 @@ function loop(now) {
 let wasLocked = false;
 let prefs = {
     look: 3.3,
-    cover: 0.7,
+    cover: 1,
     reach: 1,
-    shade: 1,
-    surface: 2,
+    shade: 2,
+    surface: 8,
     grade: 2,
     reflections: true,
-    shoulder: false,
+    camMode: 1,
+    ssr: true,
+    shoulder: true,
     fps: true,
     ...JSON.parse(localStorage.monsoonPrefs || "{}"),
   },
@@ -8097,9 +8232,9 @@ function toolsTick(dt, now) {
     frameCount = 0;
     startFrame = now;
     let scale =
-      time < 5
+      quality > 0 || time < 5
         ? 1
-        : clamp(resScale + (fps < 28 ? -0.1 : fps > 46 ? 0.1 : 0), 0.7, 1);
+        : clamp(resScale + (fps < 28 ? -0.1 : fps > 46 ? 0.1 : 0), 0.78, 1);
     if (scale !== resScale) {
       resScale = scale;
       resize();
@@ -8252,7 +8387,7 @@ onkeyup = (e) => {
 onblur = () => {
   if (active) pause();
 };
-quality = prefs.quality ?? 1;
+quality = prefs.quality ?? 2;
 vol = prefs.vol ?? 0.45;
 const hudFull = button("⛶", toggleFull, $("tools"));
 hudFull.id = "hudFull";
