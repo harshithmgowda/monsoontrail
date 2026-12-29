@@ -1,0 +1,3 @@
+const {chromium}=require('playwright');(async()=>{let browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});try{let page=await browser.newPage({viewport:{width:960,height:540}});page.on('pageerror',e=>console.log(e));page.on('console',m=>console.log(m.text().slice(-500)));await page.goto('https://monsoon-trail-bharat.arcanebrass2048.chatgpt.site');await page.waitForTimeout(500);await page.screenshot({path:'online.jpg'});await page.getByText('New Game').click();await page.waitForTimeout(1800);await page.screenshot({path:'onlineplay.jpg'});console.log(await page.locator('body').innerText())}finally{await browser.close()}})()
+
+

@@ -1,0 +1,12 @@
+{
+  "dependencies": {
+    "@fontsource/cinzel": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.1",
+    "three": "^0.180.0"
+  },
+  "scripts": {
+    "build": "esbuild adventure.js --bundle --minify --loader:.webp=dataurl --loader:.pack=binary --loader:.hdr=binary --loader:.jpg=dataurl --outfile=preview/game.js",
+    "test": "node verify.cjs && node check.cjs && node worldtest.cjs && node livecheck.cjs"
+  }
+}

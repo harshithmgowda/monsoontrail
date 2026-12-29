@@ -1,0 +1,5273 @@
+import {EffectComposer} from "three/examples/jsm/postprocessing/EffectComposer.js"
+import {RenderPass} from "three/examples/jsm/postprocessing/RenderPass.js"
+import {UnrealBloomPass} from "three/examples/jsm/postprocessing/UnrealBloomPass.js"
+import {OutputPass} from "three/examples/jsm/postprocessing/OutputPass.js"
+let pipeline
+function present(){
+if(prefs.grade!==2)return renderer.render(scene,cam)
+if(!pipeline){pipeline=new EffectComposer(renderer);pipeline.addPass(new RenderPass(scene,cam));pipeline.addPass(new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.22,.42,.88));pipeline.addPass(new OutputPass())}
+pipeline.render()}
+import {HDRLoader} from 'three/examples/jsm/loaders/HDRLoader.js'
+import {Water} from 'three/examples/jsm/objects/Water.js'
+import rockGLB from './field/rock_moss_set_01.pack'
+import treeGLB from './field/island_tree_01.pack'
+import fernGLB from './field/fern_02.pack'
+import hdr from './field/sky.hdr'
+import humusURL from './field/opt/forest_ground_04-Diffuse.webp'
+import humusNor from './field/opt/forest_ground_04-nor_gl.webp'
+import humusARM from './field/opt/forest_ground_04-arm.webp'
+import mudURL from './field/opt/brown_mud_leaves_01-Diffuse.webp'
+import mudNor from './field/opt/brown_mud_leaves_01-nor_gl.webp'
+import mudARM from './field/opt/brown_mud_leaves_01-arm.webp'
+import leafAtlasURL from './field/opt/leaf_atlas.webp'
+import roofDiffURL from './field/opt/roof_diff.webp'
+import roofNorURL from './field/opt/roof_nor.webp'
+import roofRoughURL from './field/opt/roof_rough.webp'
+import plasterDiffURL from './field/opt/plaster_diff.webp'
+import plasterNorURL from './field/opt/plaster_nor.webp'
+import plasterRoughURL from './field/opt/plaster_rough.webp'
+import stoneDiffURL from './field/opt/stone_diff.webp'
+import stoneNorURL from './field/opt/stone_nor.webp'
+import stoneRoughURL from './field/opt/stone_rough.webp'
+import woodDiffURL from './field/opt/wood_diff.webp'
+import woodNorURL from './field/opt/wood_nor.webp'
+import woodRoughURL from './field/opt/wood_rough.webp'
+const scanned=[],realPlots=[],materials=[],textures=[]
+let tidal,skylight
+let leafTex, archTex = {}, wheelTimer = null, ambGain, natureTimer = null;
+async function landscape(){
+const loadPBR = async (urls, rx, ry) => {
+  const out = await Promise.all(urls.map(async (u, i) => {
+    const t = await new T.TextureLoader().loadAsync(u);
+    t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 4;
+    if (i === 0) t.colorSpace = T.SRGBColorSpace;
+    return t;
+  }));
+  return { map: out[0], normalMap: out[1], roughnessMap: out[2] };
+};
+[archTex.roof, archTex.plaster, archTex.stone, archTex.wood] = await Promise.all([
+  loadPBR([roofDiffURL, roofNorURL, roofRoughURL], 2.5, 2.5),
+  loadPBR([plasterDiffURL, plasterNorURL, plasterRoughURL], 2, 1.5),
+  loadPBR([stoneDiffURL, stoneNorURL, stoneRoughURL], 2.5, 2.5),
+  loadPBR([woodDiffURL, woodNorURL, woodRoughURL], 2, 2),
+]);
+leafTex=await new T.TextureLoader().loadAsync(leafAtlasURL);
+leafTex.colorSpace=T.SRGBColorSpace;leafTex.anisotropy=4;
+let parsed=new HDRLoader().parse(hdr.buffer)
+skylight=new T.DataTexture(parsed.data,parsed.width,parsed.height,T.RGBAFormat,T.HalfFloatType)
+skylight.mapping=T.EquirectangularReflectionMapping;skylight.flipY=true;skylight.needsUpdate=true
+await Promise.all([rockGLB,fernGLB,treeGLB].map(async(bytes,i)=>{
+let {scene:obj}=await packed.parseAsync(bytes.buffer,'');obj.updateMatrixWorld();let arr=[]
+obj.traverse(o=>{if(!o.isMesh)return
+let geo=o.geometry.clone().applyMatrix4(o.matrixWorld);geo.computeBoundingBox()
+arr.push([geo,o.material])
+})
+let union=new T.Box3();arr.forEach(([g])=>union.union(g.boundingBox))
+for(let [g,mat] of arr){
+let bounds=i===2?union:g.boundingBox,center=bounds.getCenter(new T.Vector3()),s=1/max(.001,bounds.max.y-bounds.min.y)
+g.translate(-center.x,-bounds.min.y,-center.z);g.scale(s,s,s)
+mat.side=T.DoubleSide;mat.roughness=i===0?.86:.82;mat.metalness=0
+const isLeaf=i===2&&/leave|foliage|leaf/i.test(mat.name||'');
+if(isLeaf){
+  mat.map=leafTex;mat.alphaTest=.26;mat.transparent=false;mat.depthWrite=true;
+  mat.color.setHex(0x88b454);mat.emissive.setHex(0x0b1a05);mat.roughness=.66;
+}else if(mat.transparent||mat.alphaTest){mat.alphaTest=.38;mat.transparent=false}
+if(i===1||i===2){mat.onBeforeCompile=shader=>{
+  shader.uniforms.windy=wetWind;
+  shader.vertexShader='uniform float windy;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n float sway=position.y*position.y*(windy>0.?1.:1.); transformed.x+=.021*sway*sin(windy*1.5+instanceMatrix[3].x*0.7+position.z*2.6); transformed.z+=.012*sway*cos(windy*1.1+instanceMatrix[3].z*0.7);');
+  if(isLeaf){shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>','#include <alphatest_fragment>\n diffuseColor.rgb*=1.18+0.12*sin(vViewPosition.y*0.3);');}
+  else{shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>','#include <alphatest_fragment>\n if(length(vViewPosition)<1.35)discard;');}
+}}
+}
+scanned[i]=arr
+}))
+await Promise.all([humusURL,humusNor,humusARM,mudURL,mudNor,mudARM].map(async(url,i)=>{let t=await new T.TextureLoader().loadAsync(url);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;if(i%3===0)t.colorSpace=T.SRGBColorSpace;textures[i]=t}))
+}
+const wetWind={value:0}
+function fieldwork(){
+scene.environment=skylight;scene.environmentIntensity=.28
+let bins={},s=91,r=()=>((s=s*16807%2147483647)/2147483647)
+function scatterOne(id,x,z,h){
+let o=new T.Object3D;o.position.set(x,height(x,z)-(id===0?.17*h:.04),z);o.scale.setScalar(h);o.rotation.y=r()*6.28;o.updateMatrix()
+let parts=scanned[id],j=Math.floor(r()*parts.length)
+parts.forEach(([g,m],n)=>{if(id!==2&&n!==j)return
+let k=[id,n,Math.floor(x/30),Math.floor(z/30)].join('/')
+;(bins[k]??={id,g,m,list:[]}).list.push(o.matrix)})
+}
+for(let i=0;i<480;i++){let x=-37+r()*150,z=r()*109-54
+if(road(x,z)<2.6||height(x,z)<1||blocked(x,z,.45)||x>49&&abs(z)<15)continue
+let type=i%6?1:0;scatterOne(type,x,z,type?.44+r()*.67:.3+r()*.62)}
+for(let [x,z,h] of [[-37,-9,10],[-22,14,12],[-10,-16,13],[7,9,11],[24,-18,12],[51,-16,15],[67,15,11],[77,-20,13],[98,20,15],[-70,-5,7]])scatterOne(2,x,z,h)
+for(let i=0;i<26;i++){let x=-38+r()*5,z=(i%2?1:-1)*(5+r()*21);scatterOne(0,x,z,.41+r())}
+for(let i=0;i<32;i++)scatterOne(1,-33+r()*14,(i%2?1:-1)*(3.4+r()*1.4),.36+r()*.45)
+for(let i=0;i<56;i++)scatterOne(1,44+r()*40,(i%2?1:-1)*(3.4+r()*2.6),.34+r()*.5)
+for(let {id,g,m,list} of Object.values(bins)){
+let isTreeLeaf=id===2&&/leave|foliage|leaf/i.test(m?.name||'');
+let inst=new T.InstancedMesh(g,m,list.length);list.forEach((v,i)=>inst.setMatrixAt(i,v));inst.computeBoundingSphere();inst.receiveShadow=true;inst.castShadow=id===0||(id===2&&!isTreeLeaf);scene.add(inst);realPlots.push({inst,id,n:list.length})}
+// Smooth 6-octave periodic ocean wave normal map from height gradient
+const WN=256,wh=new Float32Array(WN*WN);
+const octaves=[[2,1,.32,0],[1,-3,.24,1.2],[3,4,.16,2.1],[-5,2,.11,3.7],[7,-6,.075,.9],[11,9,.045,4.2],[-13,-8,.032,2.8],[17,15,.02,1.6]];
+for(let y=0;y<WN;y++)for(let x=0;x<WN;x++){let u=x/WN*PI*2,v=y/WN*PI*2,val=0;for(let [fx,fy,amp,ph] of octaves)val+=amp*sin(u*fx+v*fy+ph);wh[y*WN+x]=val;}
+let normals=new Uint8Array(WN*WN*4);
+for(let y=0;y<WN;y++)for(let x=0;x<WN;x++){
+  let dx=wh[y*WN+((x+1)%WN)]-wh[y*WN+((x+WN-1)%WN)];
+  let dy=wh[((y+1)%WN)*WN+x]-wh[((y+WN-1)%WN)*WN+x];
+  let nx=-dx*2.2,ny=-dy*2.2,nz=1,il=1/Math.hypot(nx,ny,nz),i=4*(y*WN+x);
+  normals[i]=Math.round((nx*il*.5+.5)*255);normals[i+1]=Math.round((ny*il*.5+.5)*255);normals[i+2]=Math.round((nz*il*.5+.5)*255);normals[i+3]=255;
+}
+let waves=new T.DataTexture(normals,WN,WN);waves.wrapS=waves.wrapT=T.RepeatWrapping;waves.minFilter=T.LinearMipmapLinearFilter;waves.magFilter=T.LinearFilter;waves.generateMipmaps=true;waves.needsUpdate=true;
+tidal=new Water(new T.PlaneGeometry(4600,4600),{textureWidth:512,textureHeight:512,waterNormals:waves,sunDirection:new V(-1,.55,-.4).normalize(),sunColor:0xffdfa9,waterColor:0x0f3b3a,distortionScale:1.55,fog:true})
+tidal.rotation.x=-PI/2;scene.add(tidal);
+// Extra lush foliage crowns on the hero island_tree_01 trunks so canopy reads full against the sky
+let canopyMat=new T.MeshStandardMaterial({map:crown,alphaTest:.36,side:T.DoubleSide,roughness:.76,color:0x8db264});
+canopyMat.onBeforeCompile=sh=>{sh.uniforms.windy=wetWind;sh.vertexShader='uniform float windy;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n transformed.x+=.045*sin(windy*1.4+instanceMatrix[3].x+position.y);');};
+let canopyList=[],tmpO=new T.Object3D();
+for(let [tx,tz,th] of [[-37,-9,10],[-22,14,12],[-10,-16,13],[7,9,11],[24,-18,12],[51,-16,15],[67,15,11],[77,-20,13],[98,20,15],[-70,-5,7]]){
+  let ty=height(tx,tz);
+  for(let k=0;k<7;k++){
+    let ang=k*.9,rad=th*(k<1?.06:.18+.06*(k%2));
+    tmpO.position.set(tx+sin(ang)*rad,ty+th*(.62+.12*((k*3)%3)*.5),tz+cos(ang)*rad);
+    tmpO.rotation.set((k%3-1)*.25,ang,(k%2-.5)*.2);
+    let cs=th*(.34+.08*(k%3));tmpO.scale.set(cs,cs*.88,cs);tmpO.updateMatrix();canopyList.push(tmpO.matrix.clone());
+  }
+}
+let cGeo=new T.PlaneGeometry(1,1);
+let cInst=new T.InstancedMesh(cGeo,canopyMat,canopyList.length);
+canopyList.forEach((m,i)=>cInst.setMatrixAt(i,m));cInst.computeBoundingSphere();cInst.receiveShadow=true;cInst.castShadow=false;scene.add(cInst);
+
+}
+function detailTick(){
+wetWind.value=time
+scene.environmentIntensity=(.42-.28*night)*(1-.32*cloud)
+tidal.visible=prefs.reflections!==false&&abs(hero.position.y)<14&&!p.vault;water.visible=!tidal.visible&&!p.vault
+tidal.material.uniforms.time.value=time*.36;tidal.material.uniforms.size.value=2.6
+tidal.material.uniforms.sunDirection.value.copy(sun.position).sub(hero.position).normalize()
+tidal.material.uniforms.sunColor.value.copy(sun.color).multiplyScalar(clamp(1.15-night*.82-cloud*.42,.15,1.25))
+tidal.material.uniforms.waterColor.value.set(0x0c3d3c).lerp(new T.Color(0x081928),night)
+for(let {inst,id,n} of realPlots){let d=inst.boundingSphere.center.distanceTo(cam.position)-inst.boundingSphere.radius;inst.visible=d<(id===0?72:([21,15,25][id]+quality*8)*(prefs.reach||1));inst.count=Math.ceil(n*(id===1?(prefs.cover||1):1))}
+}
+import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import arjun from './field/arjun_smart.pack'
+import priya from './field/priya_casual.pack'
+import daniel from './field/daniel_formal.pack'
+import aisha from './field/aisha_formal.pack'
+const portraits=[]
+const packed=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+async function heads(){
+await Promise.all([arjun,priya,daniel,aisha].map(async(bytes,i)=>{
+let {scene:s}=await packed.parseAsync(bytes.buffer,'')
+s.traverse(o=>{if(o.isMesh){o.material.roughness=.88;o.material.metalness=0;o.material.normalScale?.setScalar(.65);o.castShadow=true;portraits[i]=o}})}))}
+import * as T from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import groundURL from "./earth.webp";
+import treeURL from "./plants.webp";
+import panorama from "./hills.webp";
+const tiles = [],
+  forest = [],
+  villages = [],
+  paths = [
+    [63, 0, 63, -24],
+    [63, -24, 98, -24],
+    [98, -24, 116, -48],
+    [-40, 0, 92, 0],
+    [-5, 0, -18, 41],
+    [-18, 41, 12, 63],
+    [12, 63, 37, 48],
+    [37, 48, 81, 48],
+    [81, 48, 122, 31],
+    [122, 31, 116, -48],
+    [116, -48, 69, -63],
+    [69, -63, 49, -35],
+    [49, -35, 59, 0],
+    [21, 0, 28, -13],
+    [21, 0, 4, -29],
+    [4, -29, -13, -61],
+    [-13, -61, -29, -23],
+    [-29, -23, -23, 0],
+    [15, 0, 12, 63],
+    [81, 48, 71, 0],
+  ];
+function road(x, z) {
+  let d = 999;
+  for (let [a, b, c, f] of paths) {
+    let dx = c - a,
+      dz = f - b,
+      u = clamp(((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz), 0, 1);
+    d = min(d, Math.sqrt((x - a - u * dx) ** 2 + (z - b - u * dz) ** 2));
+  }
+  return d;
+}
+function sheets(url, rects) {
+  let list = rects.map(() => new T.Texture()),
+    img = new Image();
+  img.onload = () =>
+    rects.forEach(([x, y, w, h], i) => {
+      let t = list[i],
+        c = document.createElement("canvas");
+      c.width = 512;
+      c.height = 512;
+      c.getContext("2d").drawImage(
+        img,
+        x * img.width,
+        y * img.height,
+        w * img.width,
+        h * img.height,
+        0,
+        0,
+        512,
+        512,
+      );
+      t.image = c;
+      t.colorSpace = T.SRGBColorSpace;
+      t.wrapS = t.wrapT = T.RepeatWrapping;
+      t.anisotropy = 4;
+      t.needsUpdate = true;
+    });
+  img.src = url;
+  return list;
+}
+const [meadow, dirt, granite, linen] = sheets(groundURL, [
+  [0, 0, 0.496, 0.496],
+  [0.504, 0, 0.496, 0.496],
+  [0, 0.505, 0.496, 0.495],
+  [0.505, 0.505, 0.495, 0.495],
+]);
+const [frond, crown, reed, fern] = sheets(treeURL, [
+  [0.06, 0, 0.39, 0.536],
+  [0.455, 0, 0.545, 0.51],
+  [0, 0.54, 0.48, 0.46],
+  [0.48, 0.54, 0.52, 0.46],
+]);
+let horizon = new T.TextureLoader().load(panorama);
+horizon.wrapS = T.MirroredRepeatWrapping;
+const wetSurface = { value: 0 };
+function groundMat() {
+  let m = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1,
+    map:textures[0],normalMap:textures[1],roughnessMap:textures[2],normalScale:new T.Vector2(.68,.68),
+  });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.dirt = {value:textures[3]};s.uniforms.mudNormal={value:textures[4]};s.uniforms.mudARM={value:textures[5]};
+    s.uniforms.wet = wetSurface;
+    s.fragmentShader =
+      "uniform float wet;\n" +
+      s.fragmentShader.replace(
+        "#include <roughnessmap_fragment>",
+        "#include <roughnessmap_fragment>\n roughnessFactor=mix(1.,.31,wet);",
+      );
+    s.fragmentShader =
+      "uniform sampler2D dirt,mudNormal,mudARM;\n" +
+      s.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `
+vec2 uv=vMapUv*vec2(68.,48.);
+vec3 soil=texture2D(dirt,uv).rgb;
+vec3 grass=texture2D(map,uv*.83).rgb;
+float path=smoothstep(.05,.88,vColor.r+soil.r*.38-.11);
+vec3 arm=mix(texture2D(roughnessMap,uv*.83).rgb,texture2D(mudARM,uv).rgb,path);
+float macro=0.9+0.16*sin(vWPos.x*0.09+sin(vWPos.z*0.07))*cos(vWPos.z*0.11);
+float steep=1.-smoothstep(.66,.9,vWNorm.y);
+float shore=1.-smoothstep(.0,.58,vWPos.y);
+float wetEdge=max(wet,shore*.95);
+vec3 grassCol=grass*vec3(.78,1.02,.74)*macro;
+vec3 soilCol=soil*vec3(1.32,1.08,.82)*macro;
+vec3 rockCol=soil*vec3(.62,.6,.56)+vec3(.13,.12,.11)*sin(vWPos.y*2.4+vWPos.x*.3);
+vec3 baseCol=mix(grassCol,soilCol,path);
+baseCol=mix(baseCol,rockCol,steep*.85);
+baseCol=mix(baseCol,vec3(.74,.6,.41)*(.68+.58*soil.r),vColor.b);
+float foamEdge=(1.-smoothstep(.0,.16,abs(vWPos.y-.04)))*smoothstep(-0.15,0.02,vWPos.y);
+diffuseColor.rgb=mix(baseCol*vColor.g*(1.-wetEdge*.42)*(.58+.42*arm.r),vec3(.88,.93,.92),foamEdge*(.38+.18*sin(vWPos.x*2.2+vWPos.z*1.9)));
+`,
+        )
+        .replace("#include <color_fragment>", "")
+        .replace("#include <normal_fragment_maps>",T.ShaderChunk.normal_fragment_maps.replace(/texture2D\\?\( normalMap, vNormalMapUv \\?\)/g,"mix(texture2D(normalMap,uv*.83),texture2D(mudNormal,uv),max(path,steep*.65))"))
+        .replace("#include <roughnessmap_fragment>",'float roughnessFactor=mix(clamp(arm.g,.52,1.),.16,wetEdge*.85);');
+    s.vertexShader="varying vec3 vWPos; varying vec3 vWNorm;\n"+s.vertexShader.replace("#include <worldpos_vertex>","#include <worldpos_vertex>\n vec4 wpG=modelMatrix*vec4(transformed,1.); vWPos=wpG.xyz; vWNorm=normalize(mat3(modelMatrix)*objectNormal);");
+    s.fragmentShader="varying vec3 vWPos; varying vec3 vWNorm;\n"+s.fragmentShader;
+  };
+  return m;
+}
+function scatter(fixed, block) {
+  const sets = [[], [], [], []];
+  function plant(i, x, y, z, w, h, a) {
+    let o = new T.Object3D();
+    o.position.set(x, y, z);
+    o.scale.set(w, h, 1);
+    o.rotation.y = a;
+    o.updateMatrix();
+    sets[i].push(o.matrix);
+  }
+  for (let i = 0; i < 1250; i++) {
+    let x = i < 7 ? -69 + R() * 7 - 3 : R() * 171 - 36,
+      z = i < 7 ? (i % 2 ? 1 : -1) * (4 + R() * 3) : R() * 166 - 83;
+    if (
+      (x > 17 && x < 32 && z < 0 && z > -18) ||
+      (abs(x + 13) < 7 && z < -56) ||
+      road(x, z) < 3.6 ||
+      abs(x - 37) < 6 ||
+      (x > 54 && x < 107 && abs(z) < 19) ||
+      [...targets, ...relics, ...obstacles, ...sites].some(
+        (a) => hypot(x - a.x, z - a.z) < (a.r || 2) + 1.6,
+      )
+    )
+      continue;
+    let y = height(x, z),
+      h = 4 + R() * 8;
+    forest.push({ x, z });
+    block(x, z, 0.32, h);
+    pole(fixed, brown, x, y + h * 0.47, z, 0.39, h * 1.12, 0.39);
+    if (x < -14 || R() < 0.17) {
+      for (let k = 0; k < 12; k++)
+        plant(0, x, y + h, z, 1.6, 1.2 + R() * 1.4, k * 2.4);
+    } else {
+      for (let j = 0; j < 3; j++) {
+        let a = j * 2.09;
+        let limb = pole(
+          fixed,
+          brown,
+          x + sin(a),
+          y + h - 1,
+          z + cos(a),
+          0.2,
+          3.7,
+          0.2,
+        );
+        limb.rotation.set(0.68, a, 0, "YXZ");
+        for (let k = 0; k < 3; k++)
+          plant(
+            1,
+            x + sin(a) * 1.9,
+            y + h + R(),
+            z + cos(a) * 1.9,
+            5 + R() * 2,
+            5 + R() * 2,
+            k * 1.05 + a,
+          );
+      }
+    }
+  }
+  for (let i = 0; i < 12000; i++) {
+    let x = R() * 166 - 34,
+      z = R() * 162 - 81;
+    if (road(x, z) < 1.9 || abs(x - 37) < 5 || (x > 70 && abs(z) < 6)) continue;
+    let f = R() < 0.21,
+      h = f ? 0.53 + R() : 0.24 + R() * 0.34;
+    for (let k = 0; k < 2; k++)
+      plant(f ? 3 : 2, x, height(x, z) - 0.065, z, h * 1.6, h, k * 1.57 + i);
+  }
+  sets.forEach((arr, i) => {
+    let geom = new T.PlaneGeometry(1, 1, 1, i ? 1 : 7).translate(
+        0,
+        i === 1 ? 0 : 0.5,
+        0,
+      ),
+      a = geom.attributes.position;
+    if (!i)
+      for (let j = 0; j < a.count; j++) {
+        let u = a.getY(j);
+        a.setXYZ(j, a.getX(j), sin(u * 3.4) - u * 0.58, u * 4.7);
+      }
+    geom.computeVertexNormals();
+    let mat = new T.MeshStandardMaterial({
+      map: [frond, crown, reed, fern][i],
+      side: T.DoubleSide,
+      alphaTest: 0.41,
+      roughness: 1,
+      color: i === 2 ? 0xb5a873 : 0xced49c,
+    });
+    mat.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader.replace(
+        "#include <alphatest_fragment>",
+        "#include <alphatest_fragment>\n if(length(vViewPosition)<2.15) discard;",
+      );
+      s.uniforms.wind = water.material.uniforms.t;
+      s.vertexShader =
+        "uniform float wind;\n" +
+        s.vertexShader.replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\n transformed.x+=.043*sin(wind*1.7+instanceMatrix[3].x)*(position.y+position.z);",
+        );
+    };
+    let bins = {};
+    for (let m of arr)
+      (bins[
+        Math.floor(m.elements[12] / 32) + "," + Math.floor(m.elements[14] / 32)
+      ] ??= []).push(m);
+    for (let list of Object.values(bins)) {
+      let inst = new T.InstancedMesh(geom, mat, list.length);
+      list.forEach((m, j) => inst.setMatrixAt(j, m));
+      scene.add(inst);
+      inst.castShadow = i < 2;
+      inst.computeBoundingSphere();
+      tiles.push({ inst, i });
+    }
+  });
+}
+
+function form(parent, material, rows, fold = 0) {
+  let g = new T.BufferGeometry(),
+    v = [],
+    uv = [],
+    idx = [],
+    n = 32;
+  rows.forEach(([y, w, d, z = 0], r) => {
+    for (let j = 0; j <= n; j++) {
+      let a = (2 * PI * j) / n,
+        k = 1 + fold * (sin(9 * a + y) + 0.35 * cos(15 * a - y * 4));
+      v.push(sin(a) * w * k, y, cos(a) * d * k + z);
+      uv.push(j / n, r / (rows.length - 1));
+      if (j * r) {
+        let i = r * (n + 1) + j;
+        idx.push(i - n - 2, i - n - 1, i, i - n - 2, i, i - 1);
+      }
+    }
+  });
+  g.setAttribute("position", new T.Float32BufferAttribute(v, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return mesh(parent, g, material, 0, 0, 0);
+}
+function tube(o, c, r, pts) {
+  return mesh(
+    o,
+    new T.TubeGeometry(
+      new T.CatmullRomCurve3(pts.map((a) => new V(...a))),
+      16,
+      r,
+      7,
+      false,
+    ),
+    c,
+    0,
+    0,
+    0,
+  );
+}
+function bridgeY(x) {
+  return T.MathUtils.lerp(
+    height(30.5, 48),
+    height(43.5, 48),
+    clamp((x - 30.5) / 13, 0, 1),
+  );
+}
+function blocked(x, z, r, y = -100) {
+  if (p?.vault && abs(x - 310) < 14 && abs(z + 220) < 14)
+    return (
+      abs(x - 310) > 7.47 ||
+      abs(z + 220) > 7.47 ||
+      (abs(abs(x - 310) - 4) < 0.85 && abs(abs(z + 220) - 4) < 0.85)
+    );
+  return (
+    roadsides.some(
+      (o) => o.h > y && (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + r) ** 2,
+    ) ||
+    obstacles.some(
+      (o) =>
+        o.h > y &&
+        (o.rx
+          ? abs(x - o.x) < o.rx + r && abs(z - o.z) < o.rz + r
+          : (x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + r) ** 2),
+    )
+  );
+}
+const sites = [
+  { x: -18, z: 41, name: "Pepper Quay" },
+  { x: 12, z: 63, name: "Hill refuge" },
+  { x: 81, z: 48, name: "South gate" },
+  { x: 116, z: -48, name: "Sun watch" },
+  { x: -13, z: -61, name: "Banyan grove" },
+  { x: 69, z: -63, name: "Cloud shrine" },
+];
+const foes = [],
+  marks = [],
+  gear = [],
+  shots = [];
+function expand(f, block) {
+  for (let j = 0; j < 28; j++) {
+    let x = 30.4 + j * 0.49;
+    box(f, brown, x, bridgeY(x) - 0.16, 48, 0.49, 0.32, 5).rotation.z =
+      Math.atan((bridgeY(43.5) - bridgeY(30.5)) / 13);
+  }
+  for (let [j, { x, z }] of sites.entries()) {
+    let y = height(x, z);
+    if (j === 2) {
+      pole(f, 0xb99368, x, y + 1, z, 0.71, 2, 0.71);
+      ball(f, gold, x, y + 2, z, 0.84, 0.84, 0.84);
+    }
+    if (j < 2 || j === 4) {
+      let npc = person([0x863828, 0xc78832, 0, 0, 0x37594f][j]);
+      let nx = j === 4 ? x - 2 : x;
+      npc.position.set(nx, height(nx, z), z);
+      actors.push(npc);
+      block(nx, z, 0.35, 2);
+    }
+    for (let i = 0; i < 5; i++) {
+      let X = x + 10 * cos(i * 1.25),
+        Z = z + 10 * sin(i * 1.25),
+        Y = height(X, Z);
+      if ((j === 4 && Z < -61) || road(X, Z) < 3) continue;
+      if (j === 2 || j === 3 || j === 5) {
+        for (let k = 0; k < 5; k++)
+          box(f, 0xb99368, X, Y + k * 1.28, Z, 5 - k * 0.63, 1.4, 5 - k * 0.63);
+        block(X, Z, 3, 8);
+      } else {
+        villages.push({ x: X, z: Z });
+        block(X, Z, 3.3);
+        box(f, cream, X, Y, Z, 4.6, 5, 4.3);
+        mesh(
+          f,
+          new T.CylinderGeometry(0.6, 4.7, 2.3, 4).rotateY(PI / 4),
+          0x913a21,
+          X,
+          Y + 3.6,
+          Z,
+        );
+        box(f, brown, X, Y + 1, Z + 2.18, 1.25, 2.2, 0.15);
+      }
+    }
+  }
+  for (let i = -1; i <= 1; i++) {
+    let x = -13 + i * 3,
+      z = -70,
+      o = group(scene, x, height(x, z), z);
+    pole(o, brown, 0, 0.85, 0, 0.1, 1.8, 0.1);
+    for (let n = 0; n < 4; n++)
+      pole(
+        o,
+        n % 2 ? red : cream,
+        0,
+        1.6,
+        n * 0.05,
+        1.65 - 0.39 * n,
+        0.08,
+        1.65 - 0.39 * n,
+      ).rotation.x = PI / 2;
+    marks.push({ x, z, o, id: i + 1 });
+  }
+  for (let i = 0; i < 3; i++) {
+    let x = 78 + i * 3,
+      z = 48 + i,
+      o = person(0x4a2330);
+    o.position.set(x, height(x, z), z);
+    foes.push({ x, z, o, id: i, hp: 2 });
+  }
+  for (let s of [-1, 1])
+    for (let i = 0; i < 12; i++) {
+      let x = 74 + i * 1.66,
+        z = s * 5.6;
+      pole(f, 0xb99368, x, 4.4, z, 0.42, 5, 0.42);
+      ball(f, gold, x, 7.45, z, 0.35, 0.73, 0.35);
+    }
+  // Timber landing jetty extending into Malabar surf toward Tide Isle
+  for (let j = 0; j < 11; j++) {
+    let jx = -38.5 - j * 0.72;
+    box(f, 0x5c371d, jx, 0.36, 0, 0.64, 0.11, 2.75);
+    if (j % 3 === 0) for (let s of [-1, 1]) pole(f, 0x3b2212, jx, -0.35, s * 1.18, 0.2, 2.1, 0.2);
+  }
+  const spiceCols = [0xc93518, 0xdca11e, 0x3e4d23, 0x9b4b19];
+  const awningCols = [0x9c281c, 0xc77d24, 0x26544d];
+  for (let s of [-1, 1])
+    for (let i = 0; i < 6; i++) {
+      let x = -30 + i * 3.6,
+        z = s * 5.55,
+        y = height(x, z);
+      if (blocked(x, z, 0.65)) continue;
+      // Slatted wooden market table + corner bamboo posts + draped striped awning
+      box(f, 0x623b20, x, y + 0.82, z, 1.85, 0.09, 1.02);
+      box(f, 0x4b2c17, x, y + 0.42, z, 1.68, 0.76, 0.84);
+      block(x, z, 0.86, 1.1);
+      for (let px of [-0.88, 0.88]) for (let pz of [-0.46, 0.46]) pole(f, 0x7a5730, x + px, y + 1.15, z + pz, 0.075, 2.3, 0.075);
+      box(f, awningCols[i % 3], x, y + 2.28, z, 2.15, 0.07, 1.38).rotation.x = s * 0.18;
+      // Woven baskets with conical spice mounds (turmeric, chili, pepper, cardamom)
+      for (let k = -1; k <= 1; k++) {
+        let bx = x + k * 0.56;
+        pole(f, 0x946b38, bx, y + 0.94, z, 0.44, 0.16, 0.44);
+        mesh(f, new T.ConeGeometry(0.2, 0.24, 10), spiceCols[(i + k + 3) % 4], bx, y + 1.08, z);
+      }
+      // Terracotta amphora beside stall + hanging market brass lantern
+      ball(f, 0x9d4b2b, x + 1.05, y + 0.28, z + 0.15, 0.36, 0.48, 0.36);
+      pole(f, 0x9d4b2b, x + 1.05, y + 0.56, z + 0.15, 0.16, 0.18, 0.16);
+      if (i % 2 === 0) villageLamps.push({ x, y: y + 1.98, z: z - s * 0.38 });
+    }
+  // Bridge & temple gate warm flickering lamps
+  for (let lx of [31.5, 42.5]) for (let s of [-1, 1]) villageLamps.push({ x: lx, y: 6.1, z: s * 2.35 });
+  for (let lx of [70, 78, 86, 93]) for (let s of [-1, 1]) villageLamps.push({ x: lx, y: height(lx, s * 4.5) + 3.2, z: s * 4.5 });
+  villageLamps.push({ x: -39.2, y: 1.55, z: -1.18 }, { x: -30.2, y: 2.02, z: 4.9 }, { x: -69, y: 3.1, z: -1.8 }, { x: 21, y: height(21, 0) + 2.8, z: 2.2 }, { x: 310, y: camps[8].h + 3.4, z: -217 });
+}
+
+let shadowMat,
+  shade = [];
+function contact(obj, w, h) {
+  let c = document.createElement("canvas");
+  c.width = c.height = 64;
+  let a = c.getContext("2d"),
+    g = a.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "#120b0599");
+  g.addColorStop(1, "#130d0200");
+  a.fillStyle = g;
+  a.fillRect(0, 0, 64, 64);
+  shadowMat ??= new T.MeshBasicMaterial({
+    map: new T.CanvasTexture(c),
+    depthWrite: false,
+    transparent: true,
+  });
+  let sh = mesh(
+    scene,
+    new T.PlaneGeometry(w, h).rotateX(-PI / 2),
+    shadowMat,
+    0,
+    0,
+    0,
+  );
+  sh.castShadow = false;
+  shade.push([obj, sh]);
+}
+let chart,
+  view,
+  cut,
+  notice = "",
+  until = 0,
+  weapon = 0,
+  nextHit = 0;
+function terrainChart() {
+  let c = document.createElement("canvas");
+  c.width = 1000;
+  c.height = 680;
+  let a = c.getContext("2d");
+  for (let i = 0; i < 1000; i += 2)
+    for (let j = 0; j < 680; j += 2) {
+      let x = i / 4 - 110,
+        z = j / 4 - 85,
+        y = height(x, z),
+        slope = y - height(x + 0.65, z + 0.65),
+        light = clamp(72 - y * 0.91 + slope * 13 + Math.random() * 4, 36, 84);
+      a.fillStyle =
+        y <= 0
+          ? "hsl(184 25% " + (36 + y * 1.7) + "%)"
+          : y < 1
+            ? "#e9d7a9"
+            : "hsl(" + (x > 53 ? 36 : 68) + " 29% " + light + "%)";
+      a.fillRect(i, j, 2, 2);
+      if (y > 3 && y % 2 < 0.16) {
+        a.fillStyle = "#5c412536";
+        a.fillRect(i, j, 2, 2);
+      }
+    }
+  a.scale(4, 4);
+  a.translate(110, 85);
+  for (let t of forest) {
+    a.fillStyle = "#334f364f";
+    a.beginPath();
+    a.arc(t.x, t.z, 0.9, 0, 7);
+    a.fill();
+  }
+  for (let [x, z, u, v] of paths) {
+    a.beginPath();
+    a.moveTo(x, z);
+    a.lineTo(u, v);
+    a.strokeStyle = "#805337";
+    a.lineWidth = 1.13;
+    a.stroke();
+    a.strokeStyle = "#f7dfab";
+    a.lineWidth = 0.64;
+    a.stroke();
+  }
+  for (let t of villages) {
+    a.fillStyle = "#855131";
+    a.fillRect(t.x - 1.7, t.z - 1.5, 3.4, 3);
+  }
+  return c;
+}
+const radar=document.getElementById('radar'),ink=radar.getContext('2d')
+let lastDraw=-1,lastRoute='',course=[],footstep=0,miniTile,stamina=100
+function pathTo(from,to){
+let nearest=(v)=>{let n=v.reduce((a,b)=>b.d<a.d?b:a,{d:Infinity});return n.o}
+let nodes=[],edges=[]
+function get(x,z){let found=nodes.find(n=>n.x===x&&n.z===z);if(found)return found;let n={x,z,d:Infinity,links:[]};nodes.push(n);return n}
+for(let [x,z,u,v] of [...paths,...lanes]){let a=get(x,z),b=get(u,v);edges.push([a,b]);a.links.push(b);b.links.push(a)}
+function snap(t){
+let q=nearest(edges.map(([a,b])=>{let x=b.x-a.x,z=b.z-a.z,k=clamp(((t.x-a.x)*x+(t.z-a.z)*z)/(x*x+z*z),0,1),o={x:a.x+x*k,z:a.z+z*k,links:[a,b],d:Infinity};return {o,d:dist(o,t)}}))
+for(let v of q.links)v.links.push(q);nodes.push(q);return q}
+let start=snap(from),end=snap(to);if(start.links.some(x=>end.links.includes(x))&&start.links.every(x=>end.links.includes(x)))return [start,end,to]
+start.d=0
+while(nodes.length){nodes.sort((a,b)=>b.d-a.d);let n=nodes.pop();if(n===end||!isFinite(n.d))break;for(let b of n.links){let d=n.d+dist(n,b);if(d<b.d){b.d=d;b.prev=n}}}
+let chain=[to];for(let n=end;n;n=n.prev)chain.unshift(n)
+if(!end.prev||dist(from,to)<10)return [to]
+if(end.d+dist(from,start)+dist(end,to)>dist(from,to)*8.0)return [to]
+return chain}
+function updateRadar(goal,dt,moving,fast){
+if(p.mode==='foot')stamina=clamp(stamina+dt*(moving&&fast?-6:8),0,100)
+if(time-lastDraw<.055&&time>=lastDraw)return
+lastDraw=time
+let range=p.mode==='foot'?38:57,scale=132/range,x=p.x,z=p.z
+let key=[Math.round(x/4),Math.round(z/4),goal?.x,goal?.z,p.mode].join(':')
+if(lastRoute!==key){lastRoute=key;course=goal?pathTo(p,goal):[]}
+let a=ink
+a.resetTransform();a.clearRect(0,0,320,320);a.translate(160,160)
+function ring(radius,color,start,end,w){a.strokeStyle=color;a.lineWidth=w;a.beginPath();a.arc(0,0,radius,start,end);a.stroke()}
+a.fillStyle='#110f0b';a.beginPath();a.arc(0,0,160,0,7);a.fill()
+ring(151,'#745d42',0,PI*2,9);ring(151,'#ea5741',PI*.54,PI*(.54+.92*p.hp/100),8);ring(151,'#efd89d',-PI*.46,PI*(-.46+.92*(p.mode==='horse'?p.energy:stamina)/100),8);ring(141,'#ddc591',0,PI*2,2)
+a.save();a.beginPath();a.arc(0,0,138,0,7);a.clip()
+a.save();a.rotate(-yaw);a.scale(scale,scale);a.translate(-x,-z)
+let tx=Math.round(x/50)*50,tz=Math.round(z/50)*50
+if(!miniTile||miniTile.x!==tx||miniTile.z!==tz){let c=document.createElement('canvas');c.width=c.height=200;let b=c.getContext('2d')
+for(let i=0;i<200;i+=2)for(let k=0;k<200;k+=2){let h=height(tx+i-100,tz+k-100);b.fillStyle=h<0?'#336168':'hsl(39 32% '+clamp(72-h*.46,42,74)+'%)';b.fillRect(i,k,2,2)}miniTile={x:tx,z:tz,c}}
+a.drawImage(miniTile.c,tx-100,tz-100)
+chart??=terrainChart();a.drawImage(chart,-110,-85,250,170)
+for(let [u,v,w,h] of lanes){a.beginPath();a.moveTo(u,v);a.lineTo(w,h);a.lineWidth=1.4;a.strokeStyle='#ddc58b';a.stroke()}
+for(let b of obstacles){if(b.r<2||dist(b,p)>range)continue;a.fillStyle='#645039aa';a.fillRect(b.x-(b.rx||b.r),b.z-(b.rz||b.r),2*(b.rx||b.r),2*(b.rz||b.r))}
+for(let b of roadsides)if(b.r>2){a.fillStyle='#705238';a.fillRect(b.x-3,b.z-3,6,6)}
+if(p.vault){a.fillStyle='#a58b5f';a.fillRect(302,-228,16,16)}
+a.beginPath();a.moveTo(x,z);for(let n of course)a.lineTo(n.x,n.z);a.lineJoin='round';a.strokeStyle='#522c20';a.lineWidth=6/scale;a.stroke();a.strokeStyle=pin?'#ec6842':'#ffda61';a.lineWidth=3/scale;a.stroke()
+a.restore()
+function dot(o,color,r,edge=false,diamond=false){if(!o)return
+let dx=o.x-x,dz=o.z-z,len=hypot(dx,dz),s=min(scale,117/max(.01,len))
+if(len>range&&!edge)return
+a.save();a.translate(s*(dx*cos(yaw)+dz*sin(yaw)),s*(-dx*sin(yaw)+dz*cos(yaw)));a.beginPath();if(diamond){a.rotate(PI/4);a.rect(-r,-r,2*r,2*r)}else a.arc(0,0,r,0,7)
+a.fillStyle=color;a.fill();a.lineWidth=2.4;a.strokeStyle='#281e17';a.stroke();a.restore()}
+for(let t of residents)dot(t,'#fff7cf',4)
+for(let t of actors)dot(t.position,'#fff7cf',4)
+for(let t of foes)if(t.o.visible)dot(t,'#d83b30',5)
+for(let pr of predators)if(pr.hp>0)dot(pr,'#ff2b20',5.5)
+for(let id of p.visited)dot(camps[id],'#326461',5,false,true)
+dot(p.horse,'#bb8d5a',5);dot(p.boat,'#a5e8ee',5)
+dot(goalNow(),'#ffde52',8,true,true);dot(pin,'#ff633b',7,true,true)
+a.font='bold 20px Georgia';a.textAlign='center';a.lineWidth=4
+for(let i=0;i<4;i++){let u=i*PI/2-yaw;a.strokeStyle='#33281a';a.fillStyle='#fff6d6';a.strokeText('NESW'[i],126*sin(u),-126*cos(u)+6);a.fillText('NESW'[i],126*sin(u),-126*cos(u)+6)}
+a.beginPath();a.moveTo(0,-16);a.lineTo(11,12);a.lineTo(0,7);a.lineTo(-11,12);a.closePath();a.strokeStyle='#201913';a.stroke();a.fillStyle='#fff';a.fill();a.restore()
+$('coords').textContent='X '+x.toFixed(1)+'   Z '+z.toFixed(1)
+}
+
+function atlas() {
+  panel(
+    "Atlas of Bharat",
+    '<canvas id="atlas" width="1250" height="850"></canvas><div class="legend">▲ You　 ◆ Story　 ✦ Expedition　 ● Mount / boat　 ✕ Pin</div><div class="row" id="mapbar"></div><small>Drag to pan · Scroll to zoom · Click to set a waypoint</small>',
+    null,
+  );
+  $("veil").className = "atlas";
+  let c = $("atlas"),
+    a = c.getContext("2d");
+  chart ??= terrainChart();
+  let x = p.x,
+    z = p.z,
+    k = 5,
+    down;
+  function draw() {
+    x = k < 0.313 ? 0 : clamp(x, -2000 + 625 / k, 2000 - 625 / k);
+    z = clamp(z, -2000 + 425 / k, 2000 - 425 / k);
+    a.setTransform(k, 0, 0, k, 625 - x * k, 425 - z * k);
+    a.fillStyle = "#233f3b";
+    a.fillRect(-3300, -3000, 6600, 6000);
+    country ??= worldChart();
+    a.drawImage(country, -2000, -2000, 4000, 4000);
+    a.fillStyle = "rgba(18,30,32,0.38)";
+    for (let i = -16; i < 16; i++)
+      for (let j = -16; j < 16; j++)
+        if (!p.explored[i + "," + j]) a.fillRect(i * 125 - 1, j * 125 - 1, 127, 127);
+    a.drawImage(chart, -110, -85, 250, 170);
+    a.save(); a.resetTransform();
+    const mv = a.createRadialGradient(625, 425, 310, 625, 425, 760);
+    mv.addColorStop(0, "rgba(12,22,22,0)"); mv.addColorStop(1, "rgba(8,18,18,0.58)");
+    a.fillStyle = mv; a.fillRect(0, 0, 1250, 850); a.restore();
+    function label(s, u, v, size = 18, color = "#39291b") {
+      a.textAlign = "center";
+      a.font = "bold " + size / k + "px Georgia";
+      a.lineWidth = 4 / k;
+      a.strokeStyle = "#f3dfb3c9";
+      a.strokeText(s, u, v);
+      a.fillStyle = color;
+      a.fillText(s, u, v);
+    }
+    // Draw all outer road & sea-lane networks cleanly on the atlas
+    a.save();
+    for (let [u, v, w, h2] of lanes) {
+      const isSea = seaLanes.some(sl => sl[0] === u && sl[1] === v && sl[2] === w && sl[3] === h2);
+      a.beginPath(); a.moveTo(u, v); a.lineTo(w, h2);
+      a.setLineDash(isSea ? [10 / k, 8 / k] : []);
+      a.strokeStyle = isSea ? "rgba(180,232,235,0.65)" : "#8c5733";
+      a.lineWidth = (isSea ? 2.2 : 3.2) / k; a.stroke();
+      if (!isSea) { a.strokeStyle = "#f2d89c"; a.lineWidth = 1.6 / k; a.stroke(); }
+    }
+    a.setLineDash([]);
+    // Draw live RDR2 golden GPS route from player to active pin or mission target!
+    const routeGoal = pin || goalNow();
+    if (routeGoal) {
+      const pts = pathTo(p, routeGoal);
+      let rDist = dist(p, pts[0] || routeGoal);
+      for (let qi = 1; qi < pts.length; qi++) rDist += dist(pts[qi - 1], pts[qi]);
+      a.beginPath(); a.moveTo(p.x, p.z); for (let q of pts) a.lineTo(q.x, q.z);
+      a.lineJoin = "round"; a.lineCap = "round";
+      a.strokeStyle = "#3e1d10"; a.lineWidth = 7.5 / k; a.stroke();
+      a.strokeStyle = pin ? "#ff7744" : "#ffd858"; a.lineWidth = 4.2 / k; a.stroke();
+      a.restore(); a.save(); a.resetTransform();
+      a.font = "bold 20px Georgia"; a.fillStyle = "#ffe088"; a.textAlign = "right";
+      a.fillText("Route · " + (rDist > 999 ? (rDist / 1000).toFixed(2) + " km" : Math.round(rDist) + " m"), 1210, 48);
+    }
+    a.restore();
+    if (k >= 1.9)
+      for (let [u, v, t] of [
+        [-74, 36, "Arabian Sea"],
+        [-23, -33, "MALABAR"],
+        [9, 32, "SAHYADRI"],
+        [92, -32, "VIJAYANAGARA"],
+        [93, 10, "Royal temple"],
+        [27, -20, "Falls"],
+        [37, 7, "King’s Bridge"],
+        [-69, 9, "Tide Isle"],
+        [-22, 10, "Port market"],
+        [40, 56, "South crossing"],
+      ])
+        label(t, u, v, 19);
+    for (let [i, t] of [
+      ...sites,
+      ...targets.map((t, i) => (i === p.step ? goalNow() : t)),
+    ].entries()) {
+      let main = i >= 6;
+      if (k < 1.9 && t !== goalNow()) continue;
+      label(
+        main ? "◆" : "✦",
+        t.x,
+        t.z + 6 / k,
+        main && t !== goalNow() ? 15 : 29,
+        main ? (t === goalNow() ? "#b03310" : "#584332") : "#134945",
+      );
+      if (!main || k > 8 || t === goalNow())
+        label(t.name, t.x, t.z - 14 / k, 17);
+    }
+    for (let a2 of camps.slice(8)) {
+      label(p.visited.includes(a2.id) ? "◆" : "◇", a2.x, a2.z, 24, p.visited.includes(a2.id) ? "#1f6e5c" : "#b8431e");
+      label(a2.name, a2.x, a2.z - 18 / k, k < 1 ? 15 : 17);
+    }
+    for (let [i, t] of [p.horse, p.boat].entries()) {
+      label("●", t.x, t.z, 24, "#186893");
+      if (k >= 8) label(i ? "Boat" : "Horse", t.x, t.z + 20 / k);
+    }
+    if (pin) label("✕", pin.x, pin.z + 9 / k, 31, "#ab2412");
+    a.save();
+    a.translate(p.x, p.z);
+    a.rotate(yaw);
+    label("▲", 0, 8 / k, 29, "#0a2128");
+    a.restore();
+    a.resetTransform();
+    labelScreen();
+    function labelScreen() {
+      a.font = "bold 25px Georgia";
+      a.fillStyle = "#fff3cc";
+      a.fillText("↑ N", 55, 49);
+    }
+  }
+  let zoom = (m) => {
+    k = clamp(k * m, 0.2125, 28);
+    draw();
+  };
+  c.onwheel = (e) => {
+    e.preventDefault();
+    zoom(e.deltaY < 0 ? 1.22 : 0.82);
+  };
+  c.onpointerdown = (e) => {
+    down = [e.clientX, e.clientY, x, z];
+    c.setPointerCapture(e.pointerId);
+  };
+  c.onpointermove = (e) => {
+    if (!down) return;
+    let f = 1250 / c.clientWidth / k;
+    x = down[2] - (e.clientX - down[0]) * f;
+    z = down[3] - (e.clientY - down[1]) * f;
+    draw();
+  };
+  c.onpointerup = (e) => {
+    if (down && hypot(e.clientX - down[0], e.clientY - down[1]) < 5) {
+      let wx = clamp(x + ((e.offsetX / c.clientWidth - 0.5) * 1250) / k, -1998, 1998);
+      let wz = clamp(z + ((e.offsetY / c.clientHeight - 0.5) * 850) / k, -1998, 1998);
+      let snapCamp = camps.find(cm => hypot(cm.x - wx, cm.z - wz) < max(8, 22 / k));
+      pin = snapCamp ? { x: snapCamp.x, z: snapCamp.z, name: snapCamp.name } : { x: wx, z: wz };
+      lastRoute = "";
+      save();
+    }
+    down = null;
+    draw();
+  };
+  for (let [s, f] of [
+    [
+      "World",
+      () => {
+        k = 0.2125;
+        x = z = 0;
+        draw();
+      },
+    ],
+    ["Travel", travel],
+    ["−", () => zoom(0.75)],
+    ["+", () => zoom(1.4)],
+    [
+      "Locate me",
+      () => {
+        x = p.x;
+        z = p.z;
+        k = 13;
+        draw();
+      },
+    ],
+    [
+      "Track mission",
+      () => {
+        pin = null;
+        save();
+        close();
+      },
+    ],
+    ["Return", close],
+  ])
+    button(s, f, $("mapbar"));
+  draw();
+}
+function progress() {
+  panel(
+    "Progress",
+    "<p>Manuscript · " +
+      Math.floor(p.step / 2) +
+      " / 3<br>Relics · " +
+      p.loot.length +
+      " / 3<br>Places found · " +
+      p.found.length +
+      " / 6<br>Travel destinations · " +
+      p.visited.length +
+      " / 21<br>Ivory Fort archive · " +
+      (p.cipher ? "Solved" : "Unopened") +
+      "<br>Silver · " +
+      p.silver +
+      "</p><p>" +
+      jobs
+        .map(
+          (t, i) => t + " · " + ["Available", "Active", "Complete"][p.jobs[i]],
+        )
+        .join("<br>") +
+      "</p>",
+    pause,
+  );
+  if (!p.cipher)
+    button("Track Ivory Fort", () => {
+      pin = camps[8];
+      save();
+      close();
+    });
+  if (p.saddle)
+    document
+      .querySelector("article")
+      .insertAdjacentHTML(
+        "beforeend",
+        "<p>Trail saddle equipped · Half gallop stamina cost</p>",
+      );
+  else if (p.silver >= 30)
+    button("Buy trail saddle · 30 silver", () => {
+      p.saddle = true;
+      p.silver -= 30;
+      save();
+      progress();
+    });
+}
+function story() {
+  panel(
+    "The sea without gates",
+    "<p>A royal order has cut the hill villages off from the coast. Recover the chart that lets their pilots sail without a royal escort.</p><p>" +
+      places
+        .map((a, i) => (p.step >= i * 2 + 2 ? "✓ " : "") + a[2] + " · " + a[11])
+        .join("<br>") +
+      "</p><p>" +
+      objective() +
+      "</p>",
+    null,
+  );
+  button("Track story", () => {
+    pin = null;
+    close();
+  });
+  button("Back", pause);
+}
+let residents = [],
+  honorUntil = 0,
+  night = 0,
+  rainfall = 0,
+  cloud = 0,
+  weather = "Clear",
+  dawn = 0;
+function rank() {
+  return p.honor < -60
+    ? "Distrusted"
+    : p.honor < -20
+      ? "Dishonorable"
+      : p.honor <= 20
+        ? "Neutral"
+        : p.honor <= 60
+          ? "Respected"
+          : "Honorable";
+}
+function honor(amount, name) {
+  p.honor = clamp(p.honor + amount, -100, 100);
+  let town=p.x<0?'Malabar':p.x<54?'Sahyadri':'Vijayanagara'
+  p.repute[town]=clamp((p.repute[town]||0)+amount,-100,100)
+  p.bonds[name] = (p.bonds[name] || 0) + amount;
+  honorUntil = time + 4;
+  $("standing").innerHTML =
+    "<div>" +
+    name +
+    " · " +
+    (amount > 0 ? "+" : "") +
+    amount +
+    " · " +
+    rank() +
+    '</div><meter value="' +
+    p.honor +
+    '" min="-100" max="100"></meter>';
+  $("standing").hidden = false;
+  save();
+}
+function character() {
+  panel(
+    "Character",
+    "<p>Honor " +
+      p.honor +
+      " · " +
+      rank() +
+      "<br>Vitality " +
+      p.hp +
+      " · Silver " +
+      p.silver +
+      "<br>Horse stamina " +
+      Math.round(p.energy) +
+      "% · " +
+      (p.saddle ? "Trail" : "Standard") +
+      " saddle</p><p>" +
+      Object.entries({...p.bonds,...p.repute})
+        .map(([n, v]) => n + " " + v)
+        .join(" · ") +
+      "</p>",
+    null,
+  );
+  for (let [name, c] of [
+    ["Vermilion", 0xbc3211],
+    ["Indigo", 0x143566],
+    ["Saffron", 0xd17e16],
+  ])
+    button(name + " riding cloth", () => {
+      p.tint = c;
+      save();
+      close();
+    });
+  button("Back", pause);
+}
+function slots() {
+  panel("Travel records", "<p>Manual saves stay in this browser.</p>", null);
+  for (let i = 1; i <= 3; i++) {
+    let k = "monsoonSlot" + i,
+      data = JSON.parse(localStorage[k] || "null");
+    let put = () => {
+      save();
+      localStorage[k] = localStorage.trail1;
+      slots();
+    };
+    button("Save in slot " + i, () => {
+      if (!data) return put();
+      panel("Replace slot " + i + "?", "", null);
+      button("Replace", put);
+      button("Cancel", slots);
+    });
+    if (data)
+      button(
+        "Load " +
+          i +
+          " · " +
+          Math.floor(data.step / 2) +
+          "/3 pages · " +
+          data.honor +
+          " honor",
+        () => {
+          localStorage.trail1 = localStorage[k];
+          start(true);
+        },
+      );
+  }
+  button("Back", pause);
+}
+const wildlife = [];
+function animals() {
+  function create(kind, x, z, i) {
+    let o = group(),
+      limbs = [],
+      tail,
+      wing = [],
+      trunk;
+    let grey = 0x716d65,
+      blue = 0x145080,
+      plume = 0x126555;
+    if (kind === "elephant") {
+      form(o, grey, [
+        [-1.58, 0.05, 0.19],
+        [-1.26, 0.71, 0.84],
+        [-0.72, 0.89, 1.01],
+        [0, 0.97, 1.04],
+        [0.83, 0.89, 0.96],
+        [1.36, 0.67, 0.79],
+        [1.52, 0.18, 0.27],
+      ]).rotation.x = PI / 2;
+      o.children[0].position.y = 1.95;
+      ball(o, grey, 0, 2.26, 1.4, 1.43, 1.71, 1.62);
+      trunk = group(o, 0, 2.26, 1.92);
+      form(trunk, grey, [
+        [-1.99, 0.092, 0.105, 0.74],
+        [-1.84, 0.121, 0.114, 0.57],
+        [-1.42, 0.136, 0.148, 0.42],
+        [-0.85, 0.164, 0.18, 0.39],
+        [-0.41, 0.21, 0.208, 0.25],
+        [0.08, 0.31, 0.32, 0],
+      ]);
+      for (let s of [-1, 1]) {
+        ball(o, grey, s * 0.76, 2.14, 1.24, 0.99, 1.55, 0.29).rotation.z =
+          -s * 0.26;
+        ball(o, hair, s * 0.484, 2.34, 1.96, 0.094, 0.071, 0.09);
+        tube(o, cream, 0.049, [
+          [s * 0.34, 1.97, 1.95],
+          [s * 0.42, 1.72, 2.24],
+          [s * 0.44, 1.68, 2.76],
+        ]);
+        for (let t of [-1, 1]) {
+          let l = group(o, s * 0.485, 1.79, t * 0.91);
+          limbs.push(l);
+          form(l, grey, [
+            [-1.78, 0.263, 0.293],
+            [-1.64, 0.296, 0.32],
+            [-1.23, 0.243, 0.255],
+            [-0.91, 0.305, 0.31],
+            [-0.67, 0.308, 0.339],
+            [0, 0.43, 0.51],
+          ]);
+        }
+      }
+    }
+    if (kind === "monkey") {
+      ball(o, brown, 0, 0.52, 0, 0.275, 0.433, 0.57);
+      ball(o, 0x775239, 0, 0.85, 0.187, 0.348, 0.339, 0.31);
+      ball(o, skin, 0, 0.816, 0.309, 0.231, 0.182, 0.16);
+      tail = tube(o, brown, 0.024, [
+        [0, 0.5, -0.18],
+        [0, 0.81, -0.61],
+        [0, 1.15, -0.78],
+        [0, 1.28, -0.54],
+      ]);
+      for (let s of [-1, 1]) {
+        ball(o, hair, s * 0.064, 0.879, 0.332, 0.043, 0.045, 0.04);
+        ball(o, skin, s * 0.16, 0.85, 0.19, 0.077, 0.13, 0.073);
+        for (let t of [-1, 1]) {
+          let l = group(o, s * 0.115, 0.55, t * 0.19);
+          limbs.push(l);
+          tube(l, brown, 0.05, [
+            [0, 0, 0],
+            [0, -0.24, -0.08 * t],
+            [0, -0.5, 0],
+            [0, -0.518, 0.112],
+          ]);
+        }
+      }
+    }
+    if (kind === "peacock") {
+      ball(o, plume, 0, 0.45, 0, 0.285, 0.31, 0.59);
+      tube(o, blue, 0.072, [
+        [0, 0.46, 0.15],
+        [0, 0.72, 0.22],
+        [0, 0.93, 0.22],
+      ]);
+      ball(o, blue, 0, 0.91, 0.229, 0.18, 0.162, 0.222);
+      ball(o, gold, 0, 0.9, 0.36, 0.068, 0.057, 0.145);
+      tail = group(o, 0, 0.44, -0.18);
+      for (let n = -8; n <= 8; n++) {
+        let f = group(tail);
+        f.rotation.z = n * 0.148;
+        ball(f, plume, 0, 0.65, 0, 0.186, 1.3, 0.044);
+        ball(f, gold, 0, 1.17, 0.02, 0.134, 0.185, 0.028);
+        ball(f, blue, 0, 1.18, 0.04, 0.092, 0.13, 0.02);
+      }
+      for (let s of [-1, 1]) {
+        let l = group(o, s * 0.061, 0.4, 0);
+        pole(l, brown, 0, -0.21, 0, 0.025, 0.39, 0.028);
+        limbs.push(l);
+      }
+    }
+    if (kind === "butterfly") {
+      for (let s of [-1, 1]) {
+        let w = group(o);
+        wing.push(w);
+        ball(
+          w,
+          i % 2 ? 0xffbe33 : 0x439de0,
+          s * 0.073,
+          0,
+          0,
+          0.165,
+          0.018,
+          0.147,
+        );
+      }
+    }
+    if (kind === "fish") {
+      ball(o, 0xd69b48, 0, 0, 0, 0.134, 0.17, 0.47);
+      tail = ball(o, 0xcf6726, 0, 0, -0.24, 0.066, 0.215, 0.156);
+    }
+    wildlife.push({ o, kind, x, z, i, limbs, tail, wing, trunk });
+  }
+  for (let i = 0; i < 3; i++) {
+    create("elephant", 8 + i * 6, 32, i);
+    create("peacock", 67 + i * 5, -14, i);
+    create("monkey", -11 + i * 3, -9, i);
+  }
+  for (let i = 0; i < 15; i++) {
+    create("butterfly", i * 5 - 31, 3 * sin(i), i);
+    create("fish", -48 - 3 * sin(i), 6 * cos(i), i);
+  }
+}
+function spawnPredators() {
+  // Procedural Bengal tiger orange-black striped fur texture
+  const tc = document.createElement("canvas"); tc.width = tc.height = 256;
+  const ta = tc.getContext("2d");
+  const tg = ta.createLinearGradient(0, 0, 0, 256);
+  tg.addColorStop(0, "#d46a1a"); tg.addColorStop(0.55, "#e07e22"); tg.addColorStop(1, "#f2e2c8");
+  ta.fillStyle = tg; ta.fillRect(0, 0, 256, 256);
+  ta.fillStyle = "#18100b";
+  for (let i = 0; i < 22; i++) {
+    let sx = i * 13 + (i % 3) * 4;
+    ta.beginPath(); ta.moveTo(sx, 0); ta.lineTo(sx + 5, 0); ta.lineTo(sx + 10 + (i % 2) * 8, 95 + (i % 4) * 26); ta.lineTo(sx - 2, 110 + (i % 3) * 22); ta.closePath(); ta.fill();
+  }
+  const tigerTex = new T.CanvasTexture(tc); tigerTex.colorSpace = T.SRGBColorSpace;
+  const tigerMat = new T.MeshStandardMaterial({ map: tigerTex, roughness: 0.72 });
+  // Procedural Asiatic lion tawny golden coat
+  const lc = document.createElement("canvas"); lc.width = lc.height = 128;
+  const la = lc.getContext("2d"); la.fillStyle = "#c9964c"; la.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 1600; i++) { la.fillStyle = i % 2 ? "#e2b87033" : "#8b5c2233"; la.fillRect((i * 37) % 128, (i * 53) % 128, 3, 2); }
+  const lionTex = new T.CanvasTexture(lc); lionTex.colorSpace = T.SRGBColorSpace;
+  const lionMat = new T.MeshStandardMaterial({ map: lionTex, roughness: 0.74 });
+  const maneMat = new T.MeshStandardMaterial({ color: 0x4d2a12, roughness: 0.92 });
+  const bellyMat = new T.MeshStandardMaterial({ color: 0xf1e1c4, roughness: 0.8 });
+  const eyeGlow = new T.MeshBasicMaterial({ color: 0xffc633 });
+  const noseMat = new T.MeshStandardMaterial({ color: 0x2b1714, roughness: 0.4 });
+
+  function makeCat(kind, x, z, i) {
+    const isLion = kind === "lion";
+    const fMat = isLion ? lionMat : tigerMat;
+    const o = group(scene, x, height(x, z), z);
+    // Muscular prowling feline torso loft
+    const body = form(o, fMat, [
+      [-0.78, 0.08, 0.1], [-0.56, 0.24, 0.26], [-0.18, 0.25, 0.27],
+      [0.22, 0.26, 0.29], [0.55, 0.27, 0.3], [0.76, 0.18, 0.2],
+    ]);
+    body.rotation.x = PI / 2; body.position.y = 0.76;
+    // White throat/belly underside
+    ball(o, bellyMat, 0, 0.56, 0.05, 0.32, 0.16, 0.95);
+    // Broad powerful head + muzzle + ears + glowing amber eyes + snarling jaw
+    const hd = group(o, 0, 0.96, 0.78);
+    ball(hd, fMat, 0, 0, 0, 0.38, 0.34, 0.42);
+    ball(hd, bellyMat, 0, -0.07, 0.2, 0.24, 0.15, 0.22);
+    ball(hd, noseMat, 0, -0.01, 0.31, 0.09, 0.06, 0.07);
+    for (let sd of [-1, 1]) {
+      ball(hd, fMat, sd * 0.14, 0.16, -0.04, 0.11, 0.12, 0.07);
+      ball(hd, eyeGlow, sd * 0.095, 0.055, 0.19, 0.042, 0.032, 0.03);
+    }
+    // Thick layered royal mane for Asiatic lions!
+    if (isLion) {
+      for (let m = 0; m < 10; m++) {
+        const a = (m / 10) * PI * 2;
+        ball(hd, maneMat, sin(a) * 0.18, cos(a) * 0.19 + 0.02, -0.14, 0.26, 0.28, 0.28);
+      }
+      ball(hd, maneMat, 0, -0.08, -0.26, 0.48, 0.48, 0.52);
+    }
+    // 4 articulated prowling feline legs with muscular haunches & paws
+    const legs = [];
+    for (let sd of [-1, 1]) for (let ft of [-1, 1]) {
+      const hip = group(o, sd * 0.18, 0.68, ft * 0.48);
+      form(hip, fMat, [[-0.64, 0.065, 0.075], [-0.34, 0.09, 0.11], [0.0, 0.11, 0.135]]);
+      ball(hip, isLion ? lionMat : bellyMat, 0, -0.64, 0.05, 0.14, 0.09, 0.18);
+      legs.push(hip);
+    }
+    // Long curving swishing tail (with dark tuft for lions!)
+    const tail = group(o, 0, 0.82, -0.74);
+    tube(tail, fMat, 0.036, [[0, 0, 0], [0, -0.06, -0.32], [0, -0.28, -0.58], [0, -0.12, -0.82]]);
+    if (isLion) ball(tail, maneMat, 0, -0.1, -0.86, 0.11, 0.12, 0.15);
+    else ball(tail, noseMat, 0, -0.1, -0.84, 0.075, 0.075, 0.11);
+    contact(o, 1.35, 2.05);
+    predators.push({ o, kind, x, z, hx: x, hz: z, hp: 3, legs, tail, hd, i, isPred: true, alert: false, stun: 0, strike: 0, roarAt: 0, respawn: 0 });
+  }
+  // 4 Bengal Tigers (Sahyadri forest, Banyan grove, Falls ridge, Copper village trail)
+  [[-6, -34], [-34, -46], [14, -22], [118, 12]].forEach(([x, z], i) => makeCat("tiger", x, z, i));
+  // 3 Asiatic Lions (Vijayanagara savannah, Sun watch plateau, South gate plains)
+  [[104, -30], [92, 42], [142, -8]].forEach(([x, z], i) => makeCat("lion", x, z, i + 4));
+}
+function predatorsTick(dt) {
+  for (let pr of predators) {
+    if (pr.hp <= 0) {
+      if (time > pr.respawn) { pr.hp = 3; pr.x = pr.hx; pr.z = pr.hz; pr.alert = false; pr.o.visible = true; }
+      continue;
+    }
+    const d = dist(pr, p);
+    pr.o.visible = !p.vault && d < 78;
+    if (!pr.o.visible) continue;
+    let speedP = 0.8;
+    if (d < 20 && !cut && p.mode !== "boat") {
+      if (!pr.alert && time > pr.roarAt) {
+        pr.alert = true; pr.roarAt = time + 12;
+        roarSfx(pr.kind === "lion");
+        say((pr.kind === "tiger" ? "Bengal tiger" : "Asiatic lion") + " nearby · Watch out!");
+      }
+      if (time > pr.stun) {
+        const ang = atan2(p.x - pr.x, p.z - pr.z);
+        pr.o.rotation.y = ang;
+        speedP = d > 2.2 ? 3.8 : 0;
+        if (d > 2.0) {
+          const nx = pr.x + sin(ang) * dt * (pr.kind === "tiger" ? 4.4 : 4.0);
+          const nz = pr.z + cos(ang) * dt * (pr.kind === "tiger" ? 4.4 : 4.0);
+          if (!blocked(nx, nz, 0.55) && height(nx, nz) > 0.2) { pr.x = nx; pr.z = nz; }
+        } else if (time > pr.strike) {
+          pr.strike = time + 1.65;
+          p.hp = max(0, p.hp - (p.mode === "horse" ? 9 : 14));
+          hitShake = 0.95; roarSfx(pr.kind === "lion");
+          say((pr.kind === "tiger" ? "Tiger" : "Lion") + " lunge · " + p.hp + " vitality");
+          if (!p.hp) { p.x = -26; p.z = 0; p.mode = "foot"; p.hp = 100; pr.x = pr.hx; pr.z = pr.hz; pr.alert = false; save(); say("Travelers carried you back to Port market"); }
+        }
+      }
+    } else {
+      pr.alert = false;
+      const t = time * 0.28 + pr.i * 1.9;
+      const tx = pr.hx + sin(t) * 7.5, tz = pr.hz + cos(t * 0.9) * 6.5;
+      if (!blocked(tx, tz, 0.55) && height(tx, tz) > 0.2) { pr.o.rotation.y = atan2(tx - pr.x, tz - pr.z); pr.x += (tx - pr.x) * dt * 0.85; pr.z += (tz - pr.z) * dt * 0.85; }
+    }
+    pr.o.position.set(pr.x, height(pr.x, pr.z), pr.z);
+    const gait = time * (speedP > 2 ? 12 : 4.5) + pr.i;
+    pr.legs.forEach((l, k) => (l.rotation.x = sin(gait + (k === 0 || k === 3 ? PI : 0)) * (speedP > 2 ? 0.52 : 0.28)));
+    pr.tail.rotation.y = 0.35 * sin(time * (pr.alert ? 6 : 2.5) + pr.i);
+    pr.hd.position.y = pr.alert ? 0.86 : 0.96 + 0.03 * sin(time * 2 + pr.i);
+  }
+}
+function wildlifeTick() {
+  for (let a of wildlife) {
+    let { o, x, z, i, kind, limbs, tail, trunk, wing } = a,
+      d = dist(a, p);
+    o.visible = d < 66;
+    if (!o.visible) continue;
+    let fear = clamp(1 - d / 10, 0, 1),
+      t = time * (kind === "elephant" ? 0.21 : 0.55) + i * 2.44;
+    let X = x + sin(t) * 2.85 + (x - p.x) * fear,
+      Z = z + cos(t) * 2.85 + (z - p.z) * fear,
+      Y = height(X, Z);
+    o.position.set(
+      X,
+      kind === "fish"
+        ? -0.056 + 0.051 * sin(t * 7)
+        : kind === "butterfly"
+          ? Y + 1.2 + 0.48 * sin(t * 4)
+          : Y,
+      Z,
+    );
+    o.rotation.y = t + PI / 2;
+    limbs.forEach(
+      (l, k) =>
+        (l.rotation.x =
+          sin(t * 10 + (k === 0 || k === 3 ? PI : 0)) *
+          (kind === "elephant" ? 0.19 : 0.45)),
+    );
+    if (trunk) trunk.rotation.x = 0.31 * sin(t * 5) - 0.39 * fear;
+    if (tail)
+      tail.rotation.x =
+        kind === "peacock"
+          ? -0.34 - 1.03 * abs(sin(t * 0.51))
+          : 0.22 * sin(7 * t);
+    wing.forEach((w, j) => (w.rotation.z = sin(time * 31 + i) * (j ? 1 : -1)));
+  }
+}
+
+let vaultLight, vault, portraitKey, hitShake = 0, hitFlash = 0, lockedTarget = null, aiming = false, comboDir = 0, templeGate = null, templeLight = null, sanctumBeam = null, prayedAt = -999, rainGain, musicGain, musicTimer = null, slashVfx = [], godRays = [], predators = [], relicBeacons = [], villageLamps = [], lanternPool = [], houseWindows = [], rainSplash, dustMotes, shoreFoam, _weaveTex;
+function getWeave() {
+  if (_weaveTex) return _weaveTex;
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const a = c.getContext("2d"); a.fillStyle = "#e8e3d8"; a.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 128; i += 2) {
+    a.fillStyle = i % 4 ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.09)";
+    a.fillRect(0, i, 128, 1); a.fillRect(i, 0, 1, 128);
+  }
+  _weaveTex = new T.CanvasTexture(c); _weaveTex.wrapS = _weaveTex.wrapT = T.RepeatWrapping;
+  _weaveTex.repeat.set(3, 3); _weaveTex.colorSpace = T.SRGBColorSpace;
+  return _weaveTex;
+}
+function ruins() {
+  let { x, z, h } = camps[8];
+  vault = group(scene, x, h - 9, z);
+  const cutStone = new T.MeshStandardMaterial({
+    map: granite,
+    color: 0xd3bd91,
+  });
+  box(vault, cutStone, 0, -0.16, 0, 17, 0.32, 17);
+  box(vault, cutStone, 0, 5.6, 0, 17, 0.42, 17);
+  for (let i of [-1, 1]) {
+    box(vault, cutStone, i * 8, 2.6, 0, 0.45, 5.6, 16);
+    box(vault, cutStone, 0, 2.6, i * 8, 16, 5.6, 0.42);
+    for (let j of [-1, 1])
+      for (let k = 0; k < 9; k++)
+        box(
+          vault,
+          cutStone,
+          i * 4,
+          k * 0.64,
+          j * 4,
+          k % 3 ? 1 : 1.44,
+          0.65,
+          k % 3 ? 1 : 1.44,
+        );
+  }
+  for (let n = 0; n < 6; n++)
+    box(vault, cutStone, 0, n * 0.23, -5, 4 - n * 0.35, 0.24, 2.5 - n * 0.16);
+  mesh(vault, new T.TorusGeometry(1, 0.073, 12, 48), gold, 0, 2.35, -5);
+  for (let j = 0; j < 12; j++)
+    mesh(
+      vault,
+      new T.OctahedronGeometry(0.13),
+      gold,
+      sin((j * PI) / 6),
+      2.35 + cos((j * PI) / 6),
+      -5,
+    );
+  vaultLight = new T.PointLight(0xffab56, 32, 17);
+  vaultLight.position.set(0, 3.55, -3);
+  vault.add(vaultLight);
+}
+function secretTick() {
+  vault.visible = !!p.vault;
+  let c = camps[8];
+  if (p.vault) {
+    rain.visible = false;
+    vaultLight.intensity = 41 + sin(time * 3);
+    $("objective").innerHTML =
+      "<small>Ivory Fort · The cipher vault</small>" +
+      (p.cipher ? "Return to the south stair" : "Read the northern dial");
+    if (p.z < c.z - 2.5)
+      focus = [
+        "Read the inscription",
+        () => {
+          panel(
+            "A debt in stars",
+            "<p>“A pair of ships left in darkness. The first followed the crown. The second found the coast by the single fixed light.”</p>",
+            null,
+          );
+          button("Follow the North Star", () => {
+            if (!p.cipher) {
+              p.cipher = true;
+              p.silver += 45;
+              honor(18, "Keepers of the vault");
+            }
+            close();
+            say("Archive protected · Star seal recovered");
+          });
+          button("Follow the royal standard", () => {
+            close();
+            say("The rings turn back into darkness");
+          });
+        },
+      ];
+    if (p.z > c.z + 3)
+      focus = [
+        "Ascend to Ivory Fort",
+        () => {
+          p.vault = false;
+          p.z = c.z + 2;
+          save();
+        },
+      ];
+  } else if (dist(c, p) < 3 && p.mode === "foot")
+    focus = [
+      "Descend to the archive",
+      () => {
+        p.vault = true;
+        p.x = c.x;
+        p.z = c.z + 4;
+        yaw = 0;
+        pitch = 0.17;
+        save();
+      },
+    ];
+}
+
+function neighbors() {
+  animals();
+  spawnPredators();
+  ruins();
+  for (let [name, color, x, z, goalX, goalZ, line] of [
+...camps.slice(8).map((a,i)=>[['Giri','Mala','Hari','Manju','Kavi','Lakshmi','Balu','Sumi','Velan','Radha','Sethu','Jaya','Devan'][i],i%2?0x37594f:0x717429,a.x-6,a.z+4,a.x+6,a.z-4,['The stone ring below this fort is aligned to a star. Take the stair by the central plinth.','We plant the lower terraces last. A second flood would carry away the seedlings.','I can draw the old road from memory, but I have never walked it alone.','The seal of the court was stamped into the clay before sunrise.','Follow the wind bells. The mist makes a liar of your eyes.','Red stone holds the heat of the day. Rest here after sunset.','Lotus fibres take a season to gather and a day to spin.','A bent branch marks the safe side of the ridge.','The copper we trade was once temple lamps.','Keep the first leaves for the hill families.','A shell can tell you which reef a boat has crossed.','Our divers carry a knot for every fathom.','We feed the beacon on moonless nights.'][i]]),
+    [
+      "Anila",
+      0x863828,
+      -25,
+      -3,
+      -14,
+      -3,
+      "My mother counted ships by the smell of pepper. I count them by the debts they leave.",
+    ],
+    [
+      "Ravi",
+      0x335549,
+      -18,
+      3,
+      -6,
+      3,
+      "My loom has been quiet since the toll gates closed.",
+    ],
+    [
+      "Nila",
+      0x37594f,
+      9,
+      -3,
+      17,
+      -3,
+      "Listen before you cross. The river will tell you when the ridge has rain.",
+    ],
+    [
+      "Mani",
+      0x955122,
+      54,
+      2.8,
+      65,
+      2.8,
+      "Three generations of my family cut this stone. Only the youngest learned to read it.",
+    ],
+    [
+      "Leela",
+      0x7b2943,
+      67,
+      -2,
+      77,
+      -2,
+      "I keep a second register of the stars for anyone who cannot enter the court.",
+    ],
+  ]) {
+    let o = person(color);
+    residents.push({
+      name,
+      o,
+      x,
+      z,
+      home: { x, z },
+      work: { x: goalX, z: goalZ },
+      line,
+      state: "Market",
+      wait: 0,
+    });
+    o.position.set(x, height(x, z), z);
+  }
+}
+function greet(a) {
+  let n = a.name,
+    trust = p.bonds[n] || 0,
+    cost = (p.honor > 20 ? 4 : p.honor < -20 ? 16 : 9)+(p.repute[a.home.x<0?'Malabar':a.home.x<54?'Sahyadri':'Vijayanagara']<0?3:0);
+  let greeting =
+    trust > 0
+      ? "I remember what you did for us."
+      : trust < 0
+        ? "You still owe me an explanation."
+        : p.honor > 20
+          ? "The pilots speak well of you."
+          : p.honor < -20
+            ? "I shall keep an eye on my purse."
+            : "You’re new to this road.";
+  panel(
+    n + " · " + a.state,
+    "<p>" +
+      greeting +
+      " " +
+      a.line +
+      (p.promises[n] ? "" : " I lost a seal here. Is that mine in your hand?") +
+      "</p><p>" +
+      p.silver +
+      " silver · " +
+      rank() +
+      "</p>",
+    null,
+  );
+  portrait(a.o);
+  if (!p.promises[n]) {
+    button("Return the lost seal", () => {
+      p.promises[n] = "returned";
+      p.silver += 8;
+      honor(18, n);
+      close();
+    });
+    button("Deny finding it and keep 20 silver", () => {
+      p.promises[n] = "kept";
+      p.silver += 20;
+      honor(-28, n);
+      close();
+    });
+  }
+  if (p.honor >= 21 && !p.letter && !p.promises.courier)
+    button("Take a letter to another village", () => {
+      p.letter = n;
+      pin = sites[1];
+      save();
+      close();
+    });
+  if (p.letter === n)
+    button("Break the delivery promise", () => {
+      p.letter = null;
+      pin = null;
+      p.promises.courier = "broken";
+      honor(-21, n);
+      close();
+    });
+  button("Food and arrows · " + cost + " silver", () => {
+    p.hp = 100;
+    p.arrows += 10;
+    p.silver -= cost;
+    save();
+    close();
+  }).disabled = p.silver < cost;
+  if(!p.promises['purse'+n])button('Take the merchant’s purse',()=>{p.promises['purse'+n]=true;p.silver+=12;honor(-19,n);close()})
+  button("Leave", close);
+}
+function community(dt) {
+  $("standing").hidden = time > honorUntil;
+  for (let a of residents) {
+    let d = dist(a, p),
+      o = a.o;
+    if (d > 50||p.vault) {
+      o.visible = false;
+      continue;
+    }
+    let rest = night > 0.55 || rainfall > 0.52,
+      target = rest || a.returning ? a.home : a.work;
+    let gap = dist(a, target),
+      moving = false;
+    if (d < 2.4) {
+      a.state = "Talking";
+      o.rotation.y = atan2(p.x - a.x, p.z - a.z);
+      if (!focus && p.mode === "foot")
+        focus = ["Speak to " + a.name, () => greet(a)];
+    } else if (gap < 0.32 || a.wait > time) {
+      a.state = rest
+        ? rainfall > 0.52
+          ? "Sheltering"
+          : "Resting"
+        : a.returning
+          ? "Market"
+          : "Working";
+      if (a.wait <= time) {
+        a.wait = time + 4;
+        a.returning = !a.returning;
+      }
+    } else {
+      a.state = rest ? "Returning home" : "Walking";
+      if(a.goal!==target||!a.route||time>a.replan){a.route=npcRoute(a,target);a.replan=time+3;a.goal=target}
+      while(a.route.length>1&&dist(a,a.route[0])<.45)a.route.shift()
+      let node=a.route[0]||target
+      let dir=atan2(node.x-a.x,node.z-a.z);
+      for (let d of [0, 0.56, -0.56, 1.15, -1.15, 1.6]) {
+        let x = a.x + sin(dir + d) * dt * 1.36,
+          z = a.z + cos(dir + d) * dt * 1.36;
+        if (!blocked(x, z, 0.24) && height(x, z) > 0) {
+          a.x = x;
+          a.z = z;
+          o.rotation.y = dir + d;
+          moving = true;
+          break;
+        }
+      }
+    }
+    o.position.set(a.x, floor(a.x, a.z), a.z);
+    o.talking = a.state === "Talking";
+    o.pose(time, moving ? 0.64 : 0, false);
+  }
+  if (p.letter && dist(sites[1], p) < 3)
+    focus = [
+      "Deliver the letter",
+      () => {
+        let n = p.letter;
+        p.letter = null;
+        p.promises.courier = "kept";
+        p.silver += 25;
+        pin = null;
+        honor(25, n);
+        close();
+      },
+    ];
+}
+function weatherTick(h, swim, sail) {
+  let cycle = (time * 2 * PI) / 480,
+    day = cos(cycle),
+    storm = 0.5 + 0.5 * sin(time * 0.038 - 1.43);
+  rainfall = clamp((storm - 0.5) * 2, 0, 1);
+  cloud = clamp((storm - 0.16) * 1.6, 0, 1);
+  night = clamp((0.18 - day) * 2.4, 0, 1);
+  dawn = max(0, 1 - abs(day) * 4);
+  let fog = clamp((h - 15) / 55, 0, 1);
+  weather =
+    storm > 0.943
+      ? "Thunderstorm"
+      : rainfall > 0.53
+        ? "Heavy rain"
+        : rainfall > 0.02
+          ? "Light rain"
+          : cloud > 0.5
+            ? "Overcast"
+            : fog > 0.4
+              ? "Mountain fog"
+              : dawn > 0.5
+                ? "Mist"
+                : "Clear";
+  let light = (1 - 0.68 * night) * (1 - 0.35 * cloud);
+  wetSurface.value = rainfall;
+  rain.visible = !p.vault && rainfall > 0.01;
+  rain.material.opacity = rainfall * 0.24;
+  rain.position.set(p.x, h - 4 - ((time * 14) % 4), p.z);
+  water.material.uniforms.t.value = time;
+  water.material.uniforms.light.value = light;
+  scene.fog.density = 0.009 + 0.014 * rainfall + 0.007 * dawn + 0.004 * fog;
+  scene.fog.color
+    .set(0xc9b48d)
+    .lerp(new T.Color(0xe6a868), dawn * 0.45)
+    .lerp(new T.Color(0x9ca6aa), cloud * 0.7)
+    .lerp(new T.Color(0x3a4d6d), night);
+  // Warm cinematic golden-hour raking key light (inspired by reference render) vs cool twilight shadows
+  sun.intensity =
+    (3.95 - 2.75 * night) * (1 - 0.65 * cloud) +
+    (storm > 0.94 && time % 8.5 < 0.12 ? 5.5 : 0);
+  sun.color
+    .set(0xffcf82)
+    .lerp(new T.Color(0xff8e3c), dawn * 0.85)
+    .lerp(new T.Color(0x7ea6e8), night);
+  sun.position.set(
+    p.x - 36 * cos(cycle) + 8,
+    h + 13 + 15 * abs(day),
+    p.z - 22 - 16 * sin(cycle),
+  );
+  sun.target.position.copy(hero.position);
+  sky.intensity = 1.48 * light + 0.62 * night;
+  sky.color.set(0xdde8f8).lerp(new T.Color(0x9cbbe8), night);
+  // Modulate volumetric god rays softly with daylight & fog
+  godRays.forEach((gr, gi) => {
+    gr.visible = !p.vault && night < 0.55 && rainfall < 0.35;
+    gr.material.opacity = (0.14 + 0.035 * sin(time * 0.4 + gi)) * (1 - night * 1.8) * (1 - rainfall * 2.2);
+  });
+  // Animate warm village oil lamps, window glow, spinning astrolabe beacons, shoreline surf, dust/fireflies & rain ripples
+  const glowLvl = clamp((night + dawn * 0.45 + rainfall * 0.45), 0, 1);
+  for (let wm of houseWindows) wm.emissiveIntensity = glowLvl * 1.45;
+  if (lanternPool.length && villageLamps.length) {
+    const near = villageLamps.map(l => ({ l, d: (l.x - p.x) ** 2 + (l.z - p.z) ** 2 })).sort((a, b) => a.d - b.d);
+    lanternPool.forEach((pl, i) => {
+      const it = near[i];
+      if (!it || it.d > 2400 || glowLvl < 0.08) { pl.intensity = 0; return; }
+      pl.position.set(it.l.x, it.l.y, it.l.z);
+      pl.intensity = (14 + 3 * sin(time * 9 + i * 2.1)) * glowLvl;
+    });
+  }
+  if (templeGate && !p.vault) {
+    const td = hypot(p.x - templeGate.x, p.z - templeGate.z);
+    const wantOpen = td < 20 ? 1 : 0;
+    templeGate.open = T.MathUtils.damp(templeGate.open, wantOpen, 1.8, frameStep);
+    templeGate.left.rotation.y = -templeGate.open * 1.42;
+    templeGate.right.rotation.y = templeGate.open * 1.42;
+    if (wantOpen && !templeGate.belled) {
+      templeGate.belled = true;
+      chime(261.63); setTimeout(() => chime(392.0), 420); setTimeout(() => chime(523.25), 900);
+      say("The temple gates open · Sacred sanctum revealed");
+    } else if (td > 28) templeGate.belled = false;
+    if (templeLight) templeLight.intensity = templeGate.open * (34 + 6 * sin(time * 4.5));
+    if (sanctumBeam) sanctumBeam.material.opacity = templeGate.open * (0.14 + 0.04 * sin(time * 2.2));
+    if (!focus && td < 9.5 && p.mode === "foot") {
+      focus = ["Offer prayer", () => {
+        if (time - prayedAt < 25) return say("You feel calm and blessed");
+        prayedAt = time; p.hp = 100; p.energy = 100; stamina = 100;
+        honor(10, "Royal temple");
+        chime(261.63); setTimeout(() => chime(329.63), 300); setTimeout(() => chime(523.25), 650);
+        say("Blessing received · Vitality & stamina restored (+10 honor)");
+        save();
+      }];
+    }
+  }
+  relicBeacons.forEach((o, i) => { if (i % 3 === 0) o.rotation.y = time * 0.65; else if (i % 3 === 1) o.rotation.z = time * 0.9; else o.position.y = 1.78 + 0.06 * sin(time * 2.5); });
+  if (shoreFoam) {
+    shoreFoam.visible = !p.vault;
+    shoreFoam.children[0].position.x = -40.2 + 0.45 * sin(time * 1.4);
+    shoreFoam.children[1].scale.setScalar(1 + 0.025 * sin(time * 1.6));
+  }
+  if (rainSplash) {
+    rainSplash.visible = !p.vault && rainfall > 0.14;
+    if (rainSplash.visible) {
+      const o = new T.Object3D();
+      for (let i = 0; i < 64; i++) {
+        let ph = (time * 1.85 + i * 0.37) % 1;
+        let rx = p.x + sin(i * 19.3) * 10, rz = p.z + cos(i * 27.1) * 10;
+        let ry = floor(rx, rz) + 0.05;
+        o.position.set(rx, ry, rz); o.scale.setScalar(0.35 + ph * 1.6); o.updateMatrix();
+        rainSplash.setMatrixAt(i, o.matrix);
+      }
+      rainSplash.instanceMatrix.needsUpdate = true;
+      rainSplash.material.opacity = rainfall * 0.17;
+    }
+  }
+  if (dustMotes) {
+    dustMotes.visible = !p.vault;
+    dustMotes.position.set(p.x + 0.8 * sin(time * 0.25), h + 0.15 * sin(time * 0.6), p.z + 0.8 * cos(time * 0.2));
+    dustMotes.rotation.y = time * 0.03;
+    const isFF = night > 0.35 || dawn > 0.55;
+    dustMotes.material.color.setHex(isFF ? 0xcaff70 : 0xffe096);
+    dustMotes.material.opacity = isFF ? 0.52 + 0.22 * sin(time * 3) : 0.34 * (1 - rainfall * 0.7);
+  }
+  if (portraitKey) portraitKey.intensity = 0;
+  // Lightning sky flash during peak thunderstorms
+  if (storm > 0.94 && time % 8.5 < 0.14) scene.fog.color.lerp(new T.Color(0xc8dcff), 0.32);
+  // Calm coastal surf whisper ONLY near the beach/sea; quiet gentle breeze inland (no waterfall roar!)
+  const coastal = clamp((-28 - p.x) / 18, 0, 1);
+  ambient.frequency.value = 115 + coastal * 140 + (swim || sail ? 110 : 0) + 28 * sin(time * 0.45);
+  if (ambGain) ambGain.gain.value = 0.03 + coastal * (0.09 + 0.04 * sin(time * 0.7)) + (swim || sail ? 0.06 : 0);
+  if (rainGain) rainGain.gain.value = rainfall > 0.08 ? clamp((rainfall - 0.08) * 0.16, 0, 0.14) : 0;
+  if (time % 7 < frameStep) {
+    if (p.x > 55) chime(523);
+    save();
+  }
+  if (storm > 0.94 && time % 8.5 < frameStep) thunder();
+}
+
+function pause() {
+  if (cut) skip();
+  save();
+  panel("The Monsoon Trail", "<small>JOURNEY PAUSED</small>", null);
+  $("veil").className = "paused";
+  for (let [title, f] of [
+    ["Resume", close],
+    ["Map", atlas],
+    ["Help", () => controls(pause)],
+    ["Progress", progress],
+    ["Character", character],
+    ["Inventory", inventory],
+    ["Save slots", slots],
+    ["Journal", story],
+    [
+      "Credits",
+      () =>
+        panel(
+          "Credits",
+          "<p>Microsoft Rocketbox via Avatar Studio · MIT<br>Poly Haven (clay_roof_tiles_02, rough_plaster_broken, sandstone_blocks_04, dark_wooden_planks, terrain & foliage) · CC0 · Meshoptimizer · MIT<br>Quaternius · Character rigs & motion · CC0<br>Three.js · MIT<br>Cinzel · SIL OFL<br>Original illustration and texture sheets · OpenAI ImageGen</p>",
+          pause,
+        ),
+    ],
+    [
+      "New Game",
+      () => {
+        panel("Replace autosave?", "<p>Manual slots are preserved.</p>", null);
+        button("Start over", () => start(false));
+        button("Cancel", pause);
+      },
+    ],
+    ["Settings", () => settings(pause)],
+    ["Save & exit", menu],
+  ])
+    button(title, f);
+}
+
+const jobs = ["A sack of pepper", "The grove trial", "Raid at South Gate"],
+  weapons = [
+    "Bow",
+    "Talwar",
+    "Spear",
+    "Lantern",
+    "Compass",
+    "Astrolabe",
+    "Whistle",
+    "Fireflies",
+  ];
+function say(s) {
+  notice = s;
+  until = time + 2.5;
+}
+function task(i) {
+  let j = p.jobs[i],
+    at = sites[i === 0 ? (j ? 1 : 0) : i === 1 ? 4 : 2];
+  let done =
+    i === 0 ? j : i === 1 ? p.hits.length === 3 : p.defeated.length === 3;
+  let desc = [
+    "The bridge toll has doubled. Will you carry my pepper up to the hill refuge? The south path is still open.",
+    "Our pilots train here before the storms. Face north and shoot all three painted shields. Use 1 and F. Turn with the arrow keys.",
+    "The toll collectors have taken the south road. Drive off the three raiders. Use 1, 2 or 3 to equip a weapon and F to attack.",
+  ][i];
+  panel(
+    jobs[i],
+    "<p>" +
+      ["Devi, spice merchant", "Ila, archery teacher", "Gate inscription"][i] +
+      " · " +
+      at.name +
+      "</p><p>" +
+      (j === 2
+        ? "Your work here is done."
+        : done
+          ? [
+              "The pepper made it through. Our growers can pay for the next voyage.",
+              "A steady hand. Take these arrows and my silver.",
+              "The road is clear. You recover the stolen tolls.",
+            ][i]
+          : desc) +
+      "</p>",
+    null,
+  );
+  if (j !== 2)
+    button(done ? "Claim 30 silver" : j ? "Continue" : "Accept", () => {
+      if (done) {
+        say("Reward · +30 silver and 8 arrows");
+        p.jobs[i] = 2;
+        honor(22, ["Pepper Quay", "Banyan grove", "South gate"][i]);
+        p.silver += 30;
+        p.arrows += 8;
+        p.hp = 100;
+        pin = null;
+        tone(720, 0.7);
+      } else {
+        p.jobs[i] = 1;
+        pin = i === 0 ? sites[1] : null;
+      }
+      save();
+      close();
+    });
+  button("Leave", close);
+}
+function objective() {
+  if (p.step === 3 && !p.waterSeal) return "Read the flood mark at the falls";
+  if (p.step === 5 && !p.lens) return "Recover the lens at Sun watch";
+  return targets[p.step]
+    ? (p.step % 2 ? "Solve the " : "Meet ") + targets[p.step].name
+    : "Manuscript complete";
+}
+const flood = { x: 23, z: -15, name: "Flood mark" },
+  lens = { ...sites[3] };
+function goalNow() {
+  return p.step === 3 && !p.waterSeal
+    ? flood
+    : p.step === 5 && !p.lens
+      ? lens
+      : targets[p.step];
+}
+function equipment() {
+  for (let o of [hero, ...actors, ...deer]) contact(o, 1.12, 0.91);
+  contact(horse, 1.57, 2.68);
+  let bow = group(hero.hand),
+    blade = group(hero.hand),
+    spear = group(hero.hand);
+  gear.push(bow, blade, spear);
+  const steelMat=new T.MeshStandardMaterial({color:0xdde3e8,metalness:.94,roughness:.16});
+  const brassW=new T.MeshStandardMaterial({color:0xdca846,metalness:.88,roughness:.24});
+  const leatherW=new T.MeshStandardMaterial({color:0x3c2112,roughness:.62});
+  const hornMat=new T.MeshStandardMaterial({color:0x4b2914,roughness:.44,metalness:.06});
+  // Recurve composite Indian bow with siyah tips, leather grip & taut string
+  tube(bow, hornMat, 0.017, [
+    [0, -0.96, 0.08],
+    [0, -0.82, 0.16],
+    [0, -0.62, 0.24],
+    [0, -0.29, 0.26],
+    [0, 0.04, 0.24],
+    [0, 0.24, 0.16],
+    [0, 0.38, 0.08],
+  ]);
+  pole(bow, leatherW, 0, -0.29, 0.26, 0.046, 0.17, 0.046);
+  pole(bow, brassW, 0, -0.2, 0.255, 0.042, 0.02, 0.042);
+  pole(bow, brassW, 0, -0.38, 0.255, 0.042, 0.02, 0.042);
+  pole(bow, cream, 0, -0.29, 0.08, 0.006, 1.34, 0.006);
+  // Forged curved steel Talwar (thin beveled ExtrudeGeometry + katori disc guard + knuckle bow + pommel!)
+  const bShape=new T.Shape();
+  bShape.moveTo(0,0);
+  bShape.quadraticCurveTo(0.032,0.34,0.095,0.68);
+  bShape.quadraticCurveTo(0.118,0.82,0.142,0.92);
+  bShape.quadraticCurveTo(0.082,0.81,0.048,0.68);
+  bShape.quadraticCurveTo(-0.005,0.34,-0.038,0);
+  bShape.closePath();
+  const talGeo=new T.ExtrudeGeometry(bShape,{depth:0.005,bevelEnabled:true,bevelThickness:0.003,bevelSize:0.0025,bevelSegments:2,curveSegments:20});
+  talGeo.translate(0,0,-0.0025);
+  const tBlade=mesh(blade,talGeo,steelMat,0,-0.06,0.04);
+  tBlade.rotation.set(-0.98,PI/2,0);
+  pole(blade,leatherW,0,-0.02,0.01,0.034,0.145,0.044).rotation.x=0.58;
+  pole(blade,brassW,0,-0.075,0.05,0.092,0.018,0.092).rotation.x=0.58;
+  pole(blade,brassW,0,0.045,-0.028,0.078,0.014,0.078).rotation.x=0.58;
+  tube(blade,brassW,0.007,[[0,-0.07,0.09],[0,-0.02,0.12],[0,0.035,0.07],[0,0.045,0.005]]);
+  // Crafted leaf-bladed Spear with iron butt-cap, brass collar & crimson tassel
+  const shMat=new T.MeshStandardMaterial({color:0x57341a,roughness:.66});
+  pole(spear,shMat,0,-0.25,0.1,0.032,2.28,0.032).rotation.x=-0.65;
+  pole(spear,brassW,0,-1.05,0.68,0.042,0.09,0.042).rotation.x=-0.65;
+  const sShape=new T.Shape();
+  sShape.moveTo(0,0);sShape.quadraticCurveTo(0.052,0.1,0,0.36);sShape.quadraticCurveTo(-0.052,0.1,0,0);
+  const sGeo=new T.ExtrudeGeometry(sShape,{depth:0.006,bevelEnabled:true,bevelThickness:0.004,bevelSize:0.002,bevelSegments:2});
+  sGeo.translate(0,0,-0.003);
+  mesh(spear,sGeo,steelMat,0,-1.08,0.7).rotation.set(PI-0.65,PI/2,0);
+  const tas=mesh(spear,new T.ConeGeometry(0.042,0.2,8),new T.MeshStandardMaterial({color:0x9e2119,roughness:.9}),0,-0.98,0.63);
+  tas.rotation.x=-0.65;
+  // Carved stepped stone mantapa altars & rotating dual-ring brass astrolabe beacons for Flood mark & Sun watch lens
+  const altarStone=new T.MeshStandardMaterial({map:granite,color:0xbda886,roughness:.84});
+  for (let a of [flood, lens]) {
+    let y = height(a.x, a.z),ag=group(scene,a.x,y,a.z);
+    box(ag,altarStone,0,0.16,0,1.55,0.32,1.55);
+    box(ag,altarStone,0,0.44,0,1.18,0.26,1.18);
+    pole(ag,altarStone,0,0.92,0,0.72,0.74,0.72);
+    box(ag,altarStone,0,1.3,0,0.96,0.14,0.96);
+    const orb=new T.Mesh(new T.OctahedronGeometry(0.14),new T.MeshStandardMaterial({color:0xffdf88,emissive:0xff9922,emissiveIntensity:1.5,roughness:.2}));
+    orb.position.set(0,1.78,0);ag.add(orb);
+    const r1=mesh(ag,new T.TorusGeometry(0.42,0.045,10,36),brassW,0,1.78,0);
+    const r2=mesh(ag,new T.TorusGeometry(0.32,0.028,8,28),brassW,0,1.78,0);r2.rotation.x=0.7;
+    relicBeacons.push(r1,r2,orb);
+  }
+}
+function spawnSlashVfx() {
+  const geo = new T.RingGeometry(0.65, 1.48, 22, 1, -1.15, 2.3);
+  const mat = new T.MeshBasicMaterial({ color: weapon === 2 ? 0xffe4a8 : 0xeef5ff, transparent: true, opacity: 0.72, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending });
+  const m = new T.Mesh(geo, mat);
+  m.position.set(p.x + sin(yaw) * 0.9, hero.position.y + 1.25, p.z - cos(yaw) * 0.9);
+  m.rotation.set(PI / 2 - (weapon === 2 ? 0.12 : comboDir ? 0.42 : -0.28), comboDir ? 0.25 : -0.25, -yaw + PI / 2);
+  scene.add(m);
+  slashVfx.push({ m, life: 0.22, max: 0.22 });
+}
+function spawnHitSparks(pos, color = 0xffcb66) {
+  const geo = new T.BufferGeometry();
+  const arr = new Float32Array(12 * 3);
+  for (let i = 0; i < 12; i++) { arr[i * 3] = pos.x; arr[i * 3 + 1] = pos.y + 1.1; arr[i * 3 + 2] = pos.z; }
+  geo.setAttribute("position", new T.BufferAttribute(arr, 3));
+  const vels = Array.from({ length: 12 }, () => new V((Math.random() - 0.5) * 4.5, 1.2 + Math.random() * 3.2, (Math.random() - 0.5) * 4.5));
+  const pts = new T.Points(geo, new T.PointsMaterial({ map: dustMotes?.material?.map || null, color, size: 0.34, transparent: true, opacity: 0.95, depthWrite: false, blending: T.AdditiveBlending }));
+  scene.add(pts);
+  slashVfx.push({ pts, vels, life: 0.36, max: 0.36 });
+}
+function findTarget(range) {
+  let candidate = null, score = 999;
+  const pool = [...marks, ...foes, ...predators.filter(pr => pr.hp > 0)];
+  const proj = new V(), camDir = new V();
+  cam.getWorldDirection(camDir);
+  for (let a of pool) {
+    if (!a.o.visible) continue;
+    if (!a.hp && !a.isPred && (weapon || p.jobs[1] !== 1)) continue;
+    let d = dist(p, a);
+    if (d > range) continue;
+    let ty = a.o.position.y + (a.isPred ? 0.68 : 1.15);
+    proj.set(a.x, ty, a.z);
+    // Reject targets behind camera
+    if (proj.clone().sub(cam.position).dot(camDir) < 0.2) continue;
+    if (weapon === 0) {
+      // True center-screen NDC crosshair projection for Bow (works identically in shoulder, ADS & wide view!)
+      proj.project(cam);
+      const rad = hypot(proj.x, proj.y);
+      const dxH = a.x - p.x, dzH = a.z - p.z;
+      const hipOk = !aiming && dxH * sin(yaw) - dzH * cos(yaw) > 0 && abs(dxH * cos(yaw) + dzH * sin(yaw)) < 0.85 + d * 0.11;
+      const maxRad = aiming ? 0.16 : 0.34;
+      if ((abs(proj.z) > 1 || rad > maxRad) && !hipOk) continue;
+      let blockedRay = false;
+      for (let u = 0.3; u < d - 0.35; u += 0.4) {
+        let f = u / d, lx = p.x + (a.x - p.x) * f, lz = p.z + (a.z - p.z) * f;
+        let lh = hero.position.y + 1.45 + (ty - (hero.position.y + 1.45)) * f;
+        if (blocked(lx, lz, 0.04, lh) || lh < height(lx, lz)) { blockedRay = true; break; }
+      }
+      if (blockedRay) continue;
+      const sc = rad + d * 0.0025;
+      if (sc < score) {
+        candidate = a; score = sc;
+        // Detect headshot if aiming right near upper head!
+        const headP = new V(a.x, a.o.position.y + (a.isPred ? 0.92 : 1.62), a.z).project(cam);
+        candidate._crit = aiming && hypot(headP.x, headP.y) < 0.095;
+      }
+    } else {
+      // Generous responsive melee cone for Talwar & Spear (forward direction + screen check)
+      let dx = a.x - p.x, dz = a.z - p.z;
+      let fwd = dx * sin(yaw) - dz * cos(yaw);
+      let off = abs(dx * cos(yaw) + dz * sin(yaw));
+      if (fwd < -0.15 || off > 1.35 + d * 0.55) continue;
+      const sc = d * 0.5 + off;
+      if (sc < score) { candidate = a; score = sc; candidate._crit = false; }
+    }
+  }
+  return candidate;
+}
+function attack() {
+  if (time < nextHit || cut) return;
+  if (p.mode === "boat" || floor(p.x, p.z) < -0.45)
+    return say("Leave the boat or water to use weapons");
+  if (!weapon && !p.arrows) return say("R · Craft more arrows");
+  nextHit = time + [0.46, 0.38, 0.62][weapon];
+  action = time + 0.55;
+  attackUntil = time + 0.48;
+  hero.rotation.y = PI - yaw;
+  let range = [44, 3.1, 4.5][weapon];
+  let candidate = findTarget(range);
+  function impact(a, crit = false) {
+    if (!a?.o.visible) return;
+    const dmg = (weapon === 2 ? 2 : 1) * (crit ? 2 : 1);
+    hitShake = crit ? 1.1 : weapon === 2 ? 0.9 : 0.6;
+    hitFlash = crit ? 0.34 : 0.24;
+    sfxWeapon(weapon ? 1 : 0);
+    spawnHitSparks(a.o.position, crit ? 0xffe866 : a.isPred || a.hp ? 0xff7043 : 0xffe082);
+    if (a.isPred) {
+      a.hp -= dmg; a.stun = time + 0.6; a.alert = true;
+      // Subtle knockback impulse on hit
+      const kx = a.x - p.x, kz = a.z - p.z, kl = max(0.01, hypot(kx, kz));
+      if (!blocked(a.x + kx / kl * 0.7, a.z + kz / kl * 0.7, 0.55)) { a.x += kx / kl * 0.7; a.z += kz / kl * 0.7; }
+      if (a.hp <= 0) {
+        a.o.visible = false; a.respawn = time + 90;
+        p.silver += 25; honor(5, a.kind === "tiger" ? "Forest hunters" : "Savanna watch");
+        say((crit ? "Critical! " : "") + (a.kind === "tiger" ? "Bengal tiger" : "Asiatic lion") + " defeated · +25 silver");
+      } else say((crit ? "Critical headshot! " : "") + (a.kind === "tiger" ? "Tiger" : "Lion") + " · " + a.hp + " HP left");
+    } else if (!a.hp) {
+      a.o.visible = false;
+      p.hits.push(a.id);
+      say(p.hits.length === 3 ? "Return to Ila for your reward" : "Shield struck · " + p.hits.length + " / 3");
+    } else {
+      a.hp -= dmg; a.stun = time + 0.55;
+      if (a.hp <= 0) {
+        a.o.visible = false; p.defeated.push(a.id); p.silver += 5;
+        say((crit ? "Critical! " : "") + (p.defeated.length === 3 ? "Road cleared · Inspect the gate marker" : "Raider defeated · +5 silver"));
+      } else say((crit ? "Critical hit! " : "Hit · ") + "Raider staggered");
+    }
+    save();
+  }
+  sfxWeapon(weapon ? 1 : 0);
+  if (weapon) {
+    comboDir = 1 - comboDir;
+    spawnSlashVfx();
+    // Subtle forward melee lunge on foot
+    if (p.mode === "foot" && !blocked(p.x + sin(yaw) * 0.45, p.z - cos(yaw) * 0.45, 0.34)) {
+      p.x += sin(yaw) * 0.25; p.z -= cos(yaw) * 0.25;
+    }
+    impact(candidate, false);
+  } else {
+    p.arrows--;
+    const isCrit = !!candidate?._crit;
+    let o = pole(scene, aiming ? 0xffef9f : 0xffe8b0, p.x, hero.position.y + 1.48, p.z, 0.032, 0.98, 0.032);
+    // Exact camera-center world direction ray when free-aiming, pinpoint lock when over target!
+    const aimDir = new V(); cam.getWorldDirection(aimDir);
+    let v = candidate
+      ? new V(candidate.x, candidate.o.position.y + (isCrit ? (candidate.isPred ? 0.92 : 1.62) : (candidate.isPred ? 0.65 : 1.24)), candidate.z).sub(o.position)
+      : aimDir.clone().multiplyScalar(44);
+    let spd = aiming ? 56 : 44;
+    let life = min(1.3, v.length() / spd);
+    v.normalize();
+    o.quaternion.setFromUnitVectors(new V(0, 1, 0), v);
+    shots.push({ o, v, spd, life, grav: candidate || aiming ? 0.4 : 2.8, hit: () => impact(candidate, isCrit) });
+  }
+}
+function adventure(dt) {
+  for (let [o, s] of shade) {
+    let { x, z } = o.position;
+    s.position.set(x, floor(x, z) + 0.042, z);
+    s.visible = o.visible && s.position.y > 0;
+    s.rotation.z = Math.atan((floor(x + 0.3, z) - floor(x - 0.3, z)) / 0.6);
+    s.rotation.x = -Math.atan((floor(x, z + 0.3) - floor(x, z - 0.3)) / 0.6);
+  }
+  gear.forEach(
+    (o, i) =>
+      (o.visible =
+        i === weapon && p.mode !== "boat" && floor(p.x, p.z) > -0.45),
+  );
+  for (let sv of [...slashVfx]) {
+    sv.life -= dt;
+    if (sv.m) {
+      sv.m.material.opacity = max(0, (sv.life / sv.max) * 0.72);
+      sv.m.scale.setScalar(1 + (1 - sv.life / sv.max) * 0.35);
+      if (sv.life <= 0) { scene.remove(sv.m); sv.m.geometry.dispose(); slashVfx.splice(slashVfx.indexOf(sv), 1); }
+    } else if (sv.pts) {
+      const pa = sv.pts.geometry.attributes.position;
+      for (let i = 0; i < sv.vels.length; i++) {
+        sv.vels[i].y -= dt * 9.8;
+        pa.setXYZ(i, pa.getX(i) + sv.vels[i].x * dt, pa.getY(i) + sv.vels[i].y * dt, pa.getZ(i) + sv.vels[i].z * dt);
+      }
+      pa.needsUpdate = true; sv.pts.material.opacity = max(0, sv.life / sv.max);
+      if (sv.life <= 0) { scene.remove(sv.pts); sv.pts.geometry.dispose(); slashVfx.splice(slashVfx.indexOf(sv), 1); }
+    }
+  }
+  for (let s of [...shots]) {
+    if (s.grav) { s.v.y -= s.grav * dt * 0.12; s.o.quaternion.setFromUnitVectors(new V(0, 1, 0), s.v.clone().normalize()); }
+    s.o.position.addScaledVector(s.v, (s.spd || 42) * min(dt, s.life));
+    s.life -= dt;
+    if (
+      s.life <= 0 ||
+      blocked(s.o.position.x, s.o.position.z, 0.05, s.o.position.y)
+    ) {
+      if (s.life <= 0) s.hit();
+      scene.remove(s.o);
+      shots.splice(shots.indexOf(s), 1);
+    }
+  }
+  for (let a of foes) {
+    if (!a.o.visible) continue;
+    let d = dist(a, p);
+    a.o.pose(time * 9, d < 17 ? 0.87 : 0.05, false);
+    if (d < 17 && d > 0.01 && time > (a.stun || 0) && !cut) {
+      a.o.rotation.y = atan2(p.x - a.x, p.z - a.z);
+      if (d > 1.6) {
+        let x = a.x + ((p.x - a.x) * dt * 2.25) / d,
+          z = a.z + ((p.z - a.z) * dt * 2.25) / d;
+        if (!blocked(x, z, 0.4)) {
+          a.x = x;
+          a.z = z;
+        }
+      } else if (time > (a.strike || 0)) {
+        a.strike = time + 1.55;
+        p.hp = max(0, p.hp - 9);
+        tone(65, 0.4);
+        say("Raider strike · " + p.hp + " vitality");
+        if (!p.hp) {
+          p.x = 57;
+          p.z = 0;
+          p.mode = "foot";
+          p.hp = 100;
+          save();
+          say("Revati’s guards brought you to safety");
+        }
+      }
+    }
+    a.o.hand.rotation.x = time > (a.strike || 0) - 1.22 ? -0.4 : -1.6;
+    a.o.position.set(a.x, height(a.x, a.z), a.z);
+  }
+  for (let [i, t] of sites.entries())
+    if (dist(p, t) < 6 && !p.found.includes(i)) {
+      p.found.push(i);
+      p.silver += 5;
+      say(t.name + " discovered · +5 silver");
+      save();
+    }
+  let site = sites.findIndex((t) => dist(t, p) < 3.35);
+  if (site === 0 || (site === 1 && p.jobs[0] === 1) || site === 4 || site === 2)
+    focus = [
+      [
+        "Pepper merchant",
+        "Deliver pepper",
+        "Gate marker",
+        "",
+        "Archery teacher",
+      ][site],
+      () => task(site === 4 ? 1 : site === 2 ? 2 : 0),
+    ];
+  if (site === 1 && p.jobs[0] !== 1)
+    focus = [
+      "Hill healer",
+      () => {
+        p.hp = 100;
+        say("Vitality restored");
+      },
+    ];
+  if (site === 5)
+    focus = [
+      "Rest at Cloud shrine",
+      () => {
+        p.hp = 100;
+        p.energy = 100;
+        say("Health and stamina restored");
+      },
+    ];
+  if (site === 3 && (p.step !== 5 || p.lens))
+    focus = [
+      "Study the sun table",
+      () => say("A brass lens points toward the royal temple"),
+    ];
+  let t = goalNow();
+  if ((t === flood || t === lens) && dist(p, t) < 3.3)
+    focus = [
+      t.name,
+      () => {
+        let water = t === flood;
+        p[water ? "waterSeal" : "lens"] = true;
+        p.silver += 10;
+        save();
+        panel(
+          water ? "The flood mark" : "The missing lens",
+          "<p>" +
+            (water
+              ? "Three marks cut into the rock show how water crosses the hills. Kannan’s mother carved a cloud above a drop, and a river below. Turn the sluice beside you."
+              : "Inside the watchtower dial you find a polished lens. Through it the king’s seal becomes a constellation. Return to the court clock with the lens.") +
+            "</p><p>+10 silver</p>",
+        );
+      },
+    ];
+  if (pin && dist(pin, p) < 2) {
+    pin = null;
+    say("Waypoint reached");
+  }
+  $("kit").textContent =
+    "♥ " +
+    p.hp +
+    "   ·   " +
+    weapons[weapon] +
+    (!weapon ? "  × " + p.arrows : "") +
+    "   ·   F  Use  ·  " +
+    rank() +
+    " " +
+    p.honor;
+  $("note").textContent =
+    time < until
+      ? notice
+      : p.jobs[1] === 1 && dist(p, sites[4]) < 16
+        ? "Archery · " + p.hits.length + " / 3 · Face north"
+        : p.jobs[2] !== 2 && dist(p, sites[2]) < 18
+          ? "South Gate · " + p.defeated.length + " / 3 raiders driven off"
+          : "";
+}
+function cinema() {
+  let s = p.step,
+    t = targets[s];
+  if (
+    !cut &&
+    t &&
+    t === goalNow() &&
+    !p.seen.includes(s) &&
+    dist(t, p) < (s % 2 ? 9 : 6)
+  ) {
+    p.seen.push(s);
+    cut = { start: time, s, t };
+    keys = {};
+    focus = null;
+    save();
+  }
+  if (!cut) return;
+  hero.visible = true;
+  let u = (time - cut.start) / 5.4;
+  if (u >= 1) return skip();
+  let { x, z } = cut.t,
+    y = height(x, z);
+  let frames = [
+    [6, 3, 2, -2, 1.8, 0],
+    [9, 5, -4, 0, 1, 0],
+    [-8, 5, 5, 2, 2, -5],
+    [-4, 6, 8, 5, 3, -6],
+    [-9, 5, -2, 16, 5, 1],
+    [-9, 5, 2, 14, 8, 0],
+  ];
+  let [a, b, c, d, e, f] = frames[cut.s];
+  cam.position.set(x + a * (1 - 0.36 * u), y + b - 1.5 * u, z + c + 2 * u);
+  cam.lookAt(x + d, y + e, z + f);
+  $("hud").hidden = true;
+  $("film").hidden = false;
+  $("film").innerHTML =
+    "<small>" +
+    regions[cut.s >> 1] +
+    "</small><p>" +
+    [
+      "Meera  •  “The king has chained the harbour. He forgot the tide.”",
+      "“Mother used to count the waves here. She was reading a clock.”",
+      "Kannan  •  “Every ship waits for rain that falls a hundred hills away.”",
+      "“The notches line up. These gates once told the pilots when to leave.”",
+      "Revati  •  “They took the lens east, beyond the court. Find it before dusk.”",
+      "“One shadow. Three pages. A route no king could close.”",
+    ][cut.s] +
+    "</p><small>Space · Skip</small>";
+}
+function skip() {
+  cut = null;
+  $("film").hidden = true;
+  $("hud").hidden = false;
+  keys = {};
+}
+
+const $ = (id) => document.getElementById(id),
+  { sin, cos, PI, abs, max, min, hypot, atan2 } = Math,
+  V = T.Vector3,
+  clamp = (x, a, b) => max(a, min(x, b)),
+  dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
+let seed = 73,
+  R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const scene = new T.Scene(),
+  cam = new T.PerspectiveCamera(58, 1, 0.08, 360),
+  sun = new T.DirectionalLight(0xffdb99, 3),
+  sky = new T.HemisphereLight(0xfff5dd, 0x928565, 1.6);
+let renderer,
+  hero,
+  horse,
+  boat,
+  water,
+  rain,
+  trees,
+  stars,
+  time = 0,
+  phase = 0,
+  yaw = -PI / 2,
+  pitch = 0.26,
+  p,
+  focus,
+  active = false,
+  keys = {},
+  drag = false,
+  vol = 0.45,
+  quality = 1,
+  ctx,
+  ambient,
+  gain;
+const regions = [
+    "Malabar Coast",
+    "Sahyadri Wild Frontier",
+    "Echoes of Vijayanagara",
+  ],
+  places = [
+    [
+      -34,
+      0,
+      "Meera",
+      "Harbour pilot",
+      "Find the tide dial on the island. Read the voyage in order. The moon lifts the tide, the wave carries the boat, the star brings it home.",
+      "Why hide a chart?",
+      "A king wanted to own the sea. Our pilots split the chart so no fleet could seize every harbour.",
+      -69,
+      0,
+      "Tide dial",
+      ["Moon", "Wave", "Star"],
+      "The tide table",
+    ],
+    [
+      21,
+      0,
+      "Kannan",
+      "Forest keeper",
+      "The sluice beside the falls remembers the path of rain. A cloud sheds a drop. The drop joins the river.",
+      "Who built the sluice?",
+      "My grandmother and the other canal keepers. Merchants paid in pepper for a safe crossing.",
+      28,
+      -13,
+      "Stone sluice",
+      ["Cloud", "Drop", "River"],
+      "The flood calendar",
+    ],
+    [
+      68,
+      0,
+      "Revati",
+      "Court astronomer",
+      "Set the courtyard clock to a day in the city. Dawn opens the gate, noon erases the shadow, dusk lights the lamps.",
+      "Where is the last page?",
+      "Look inside the bronze clock. A navigator would know how to open it.",
+      82,
+      0,
+      "Solar clock",
+      ["Dawn", "Noon", "Dusk"],
+      "The star register",
+    ],
+  ];
+const targets = places.flatMap(([x, z, name, , , , , a, b, n]) => [
+    { x, z, name },
+    { x: a, z: b, name: n },
+  ]),
+  relics = [
+    { x: -69, z: 6, name: "Pearl seal" },
+    { x: 12, z: 16, name: "Copper tusk" },
+    { x: 92, z: -14, name: "Jade lotus" },
+  ];
+const fresh = () => ({
+  x: -26,
+  z: 0,
+  step: 0,
+  loot: [],
+  mode: "foot",
+  horse: { x: -22, z: 2 },
+  boat: { x: -44, z: 0 },
+  energy: 100,
+});
+const save = () =>
+  (localStorage.trail1 = JSON.stringify({ ...p, yaw, time, pin, weapon }));
+function button(title, fn, parent = document.querySelector("article")) {
+  let b = document.createElement("button");
+  b.textContent = title;
+  b.onclick = () => {
+    audio();
+    fn();
+  };
+  parent.append(b);
+  return b;
+}
+let speaker;
+function releaseSpeaker() {
+  if (speaker) {
+    speaker.talking = false;
+    speaker = null;
+    hero.visible = true;
+    $("hud").hidden = false;
+  }
+}
+function portrait(o) {
+  $("hud").hidden = true;
+  speaker = o;
+  $("veil").className = "portrait";
+}
+function close() {
+  releaseSpeaker();
+  $("veil").className = "";
+  focus = null;
+  $("veil").hidden = true;
+  $("hint").style.visibility = "visible";
+  active = $("cover").hidden;
+  if (active) lock();
+  keys = {};
+  drag = false;
+}
+function panel(title, body = "", back = close) {
+  releaseSpeaker();
+  $("veil").className = "";
+  active = false;
+  aiming = false;
+  wheel = false;
+  $("wheel").hidden = true;
+  if (document.pointerLockElement) {
+    wasLocked = false;
+    document.exitPointerLock();
+  }
+  keys = {};
+  $("veil").hidden = false;
+  $("hint").style.visibility = "hidden";
+  if ($("reticle")) $("reticle").className = "off";
+  document.querySelector("article").innerHTML = "<h2>" + title + "</h2>" + body;
+  if (back) button("Back", back);
+}
+function menu() {
+  active = false;
+  $("cover").classList.add("rendered");$("cover").hidden=false;
+  $("hud").hidden = true;
+  close();
+  let box = $("buttons");
+  box.innerHTML = "";
+  let saved = !!localStorage.trail1;
+  if (saved) button("Continue", () => start(true), box);
+  button(
+    "New Game",
+    () => {
+      if (saved) {
+        panel(
+          "Begin again?",
+          "<p>This replaces your current journey.</p>",
+          null,
+        );
+        button("Start over", () => start(false));
+        button("Cancel", close);
+      } else start(false);
+    },
+    box,
+  );
+  if (!saved) {
+    let b = button("Continue", () => {}, box);
+    b.disabled = true;
+    b.title = "Begin a new game to create a save";
+  }
+  button("Settings", () => settings(close), box);
+  button("Controls", () => controls(close), box);
+}
+function controls(back) {
+  panel(
+    "Controls",
+    "<p>W A S D &nbsp; Move relative to camera<br>Shift &nbsp; Sprint or gallop · C &nbsp; Walk<br>Mouse or ← → &nbsp; Turn camera · ↑ ↓ &nbsp; Tilt<br>1 Bow · 2 Talwar · 3 Spear<br>Space · Jump or skip scene · Ctrl · Crouch<br>Q hold · Equipment · Wheel · Cycle<br>Right click hold · Aim (RDR2) · F / Left click · Attack · V · Camera<br>H · Call horse · Tab · Inventory · R &nbsp; Craft arrows<br>E &nbsp; Talk, inspect, mount or dismount<br>M &nbsp; Map · I &nbsp; Inventory · Esc &nbsp; Pause</p><p>Follow the gold diamond. Swim in deep water or board the sailboat at the beach. Ride the horse along the eastern road. Progress saves automatically on this device.</p>",
+    back,
+  );
+}
+function settings(back) {
+  panel(
+    "Settings",
+    "<label>Graphics<select id=q><option>Low</option><option>Medium</option><option>High</option><option>Ultra</option></select></label><label>Volume<input type=range id=v min=0 max=1 step=.01 value=" +
+      vol +
+      "></label><label>Sensitivity<input id=mouse type=range min=1 max=10 step=.1></label><label>Camera distance<input id=distance type=range min=3 max=8 step=.25></label><label>Shoulder view<input id=shoulder type=checkbox></label><label>Show FPS<input id=rate type=checkbox></label>",
+    back,
+  );
+  visualOptions();$("q").selectedIndex = quality;
+  $("q").onchange = (e) => {
+    quality = e.target.selectedIndex;preset();settings(back);
+    remember();
+    resize();
+  };
+  $("v").oninput = (e) => {
+    volume(+e.target.value);
+    remember();
+  };
+  $("distance").value=prefs.range||4.5;$("distance").oninput=e=>{prefs.range=+e.target.value;remember()}
+  $("mouse").value = prefs.look;
+  $("mouse").oninput = (e) => {
+    prefs.look = +e.target.value;
+    remember();
+  };
+  for (let [id, k] of [
+    ["shoulder", "shoulder"],
+    ["rate", "fps"],
+  ]) {
+    $(id).checked = prefs[k];
+    $(id).onchange = (e) => {
+      prefs[k] = e.target.checked;
+      remember();
+    };
+  }
+}
+function inventory() {
+  panel(
+    "Travel satchel",
+    "<p>Vitality " +
+      p.hp +
+      " / 100 · " +
+      p.silver +
+      " silver<br>" +
+      weapons[weapon] +
+      " · " +
+      p.arrows +
+      " arrows</p><p>Manuscript · " +
+      Math.floor(p.step / 2) +
+      " / 3<br>" +
+      places
+        .filter((_, i) => p.step >= 2 * i + 2)
+        .map((a) => a[11])
+        .join(" · ") +
+      "</p><p>Relics · " +
+      p.loot.length +
+      " / 3<br>" +
+      p.loot.join(" · ") +
+      "</p><p>" +
+      (p.step % 2
+        ? places[p.step >> 1][4]
+        : targets[p.step]
+          ? "Speak to " + targets[p.step].name
+          : "The shared chart is complete.") +
+      "</p>",
+  );
+}
+let pin;
+function finish() {
+  panel(
+    "A sea without gates",
+    "<p>The three pages overlap. The stars mark the sailing season, the floods tell when to cross the hills, and the tides open the harbour.</p><p>" +
+      (p.honor < -20
+        ? "The pilots refuse your seal. Meera entrusts the chart to the village council. Your name disappears from their register."
+        : p.honor > 60
+          ? "The pilots elect you keeper of the chart. You open a school where every fishing family can learn to read the stars."
+          : "You carry a copy to every village. When the court closes the royal road, a hundred small boats are already under sail.") +
+      "</p><p>Echoes of Bharat · " +
+      p.loot.length +
+      " of 3 relics</p>",
+    null,
+  );
+  button("Keep exploring", close);
+  button("Replay adventure", () => start(false));
+  button("Main menu", menu);
+}
+function advance() {
+  p.step++;
+  if (p.step % 2 === 0) honor(8, regions[p.step / 2 - 1]);
+  p.silver += 15;
+  pin = null;
+  save();
+  tone(740, 1);
+  if (p.step === 6) return finish();
+  if (p.step === 2 || p.step === 4) yaw = PI / 2;
+  panel(
+    p.step % 2 ? targets[p.step].name : places[(p.step >> 1) - 1][11],
+    "<p>" +
+      (p.step === 1
+        ? "Head west to the island. Board the sailboat with E or swim across."
+        : p.step === 2
+          ? "Return east to the beach. A horse waits beyond the pilot. Follow the trail to Kannan."
+          : p.step === 4
+            ? "Cross the eastern bridge and seek Revati at the temple."
+            : (p.step === 5
+                ? "Ride northeast to Sun watch for the missing lens. "
+                : p.step === 3
+                  ? "Read the flood mark beside the waterfall. "
+                  : "") + places[p.step >> 1][4]) +
+      "</p>",
+    null,
+  );
+  button("Continue", close);
+}
+function mission(seq = [], error = false) {
+  let a = places[p.step >> 1];
+  if (!(p.step % 2)) {
+    panel(a[2] + " · " + a[3], "<p>" + a[4] + "</p>", null);
+    portrait(actors[3 + (p.step >> 1)]);
+    button(a[5], () => {
+      panel(a[2], "<p>" + a[6] + "</p>", null);
+      button("Accept the task", advance);
+    });
+    button("Follow the clue", advance);
+    button("Leave", close);
+  } else {
+    panel(
+      a[9],
+      "<p>" +
+        a[4] +
+        "</p><p>" +
+        (error
+          ? "The lock resets. Try again."
+          : seq.join(" ◆ ") || "Choose the three symbols in order.") +
+        "</p>",
+      null,
+    );
+    for (let i of [2, 0, 1])
+      button(a[10][i], () => {
+        tone(320 + i * 90, 0.3);
+        if (i !== seq.length) return mission([], true);
+        if (i === 2) return advance();
+        mission([...seq, a[10][i]]);
+      }).disabled = seq.includes(a[10][i]);
+    button("Leave", close);
+  }
+}
+function volume(v) {
+  vol = v;
+  if (gain) gain.gain.value = v;
+  $("sound").lastChild.textContent = v ? "SOUND ON" : "SOUND OFF";
+}
+function audio() {
+  if (ctx) return ctx.resume();
+  ctx = new AudioContext();
+  gain = ctx.createGain();
+  gain.connect(ctx.destination);
+  volume(vol);
+  // Ultra-soft peaceful breeze/ocean bed (waterfall roar REMOVED — calm & barely-there inland!)
+  let b = ctx.createBuffer(1, 132300, 44100), d = b.getChannelData(0), lp = 0;
+  for (let i = 0; i < d.length; i++) { lp = lp * 0.992 + (Math.random() * 2 - 1) * 0.008; d[i] = lp * 3.2; }
+  let s = ctx.createBufferSource(); s.buffer = b; s.loop = true;
+  ambient = ctx.createBiquadFilter(); ambient.type = "lowpass"; ambient.frequency.value = 140;
+  ambGain = ctx.createGain(); ambGain.gain.value = 0.04;
+  s.connect(ambient).connect(ambGain).connect(gain); s.start();
+  // Gentle rain patter layer (completely silent when clear!)
+  let rb = ctx.createBuffer(1, 88200, 44100), rd = rb.getChannelData(0), rp = 0;
+  for (let i = 0; i < rd.length; i++) { rp = rp * 0.72 + (Math.random() * 2 - 1) * 0.28; rd[i] = rp; }
+  let rs = ctx.createBufferSource(); rs.buffer = rb; rs.loop = true;
+  let rf = ctx.createBiquadFilter(); rf.type = "lowpass"; rf.frequency.value = 1600;
+  rainGain = ctx.createGain(); rainGain.gain.value = 0;
+  rs.connect(rf).connect(rainGain).connect(gain); rs.start();
+  startNature();
+  startMusic();
+}
+// Emotional RDR2 × Indian Frontier procedural soundtrack:
+// D Dorian nylon/steel guitar arpeggios + breathy bansuri/wooden flute solo + warm cello/tanpura fifth drone + dynamic heartbeat drum!
+// Peaceful morning birdsong, distant koel calls & quiet dusk crickets (zero harsh static/waterfall roar!)
+function startNature() {
+  if (natureTimer || !ctx) return;
+  function birdChirp(baseF, notes) {
+    if (!ctx || ctx.state !== "running") return;
+    let t = ctx.currentTime + 0.05;
+    notes.forEach(([mul, dur, gap]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.setValueAtTime(baseF * mul, t);
+      o.frequency.exponentialRampToValueAtTime(baseF * mul * 1.14, t + dur * 0.55);
+      o.frequency.exponentialRampToValueAtTime(baseF * mul * 0.94, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.022, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(gain); o.start(t); o.stop(t + dur + 0.04);
+      t += dur + gap;
+    });
+  }
+  function cricket() {
+    if (!ctx || ctx.state !== "running") return;
+    let t = ctx.currentTime + 0.05;
+    for (let i = 0; i < 4; i++) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = 3950 + Math.random() * 250;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.006, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+      o.connect(g).connect(gain); o.start(t); o.stop(t + 0.06); t += 0.085;
+    }
+  }
+  natureTimer = setInterval(() => {
+    if (!ctx || ctx.state !== "running" || typeof p === "undefined" || !p || p.vault) return;
+    if (night > 0.35) { if (Math.random() < 0.65) cricket(); }
+    else if (rainfall < 0.35) {
+      if (Math.random() < 0.55) birdChirp(1850 + Math.random() * 800, [[1, 0.11, 0.06], [1.18, 0.15, 0.12], [0.95, 0.12, 0]]);
+      else if (Math.random() < 0.25) birdChirp(620 + Math.random() * 140, [[1, 0.24, 0.18], [1.26, 0.32, 0]]); // Soft distant Indian koel!
+    }
+  }, 3400);
+}
+function startMusic() {
+  if (musicTimer || !ctx) return;
+  musicGain = ctx.createGain(); musicGain.gain.value = 0.58;
+  musicGain.connect(gain);
+  // Subtle warm breathing D2 + A2 tanpura/cello drone
+  [73.42, 110.0, 146.83].forEach((fr, i) => {
+    let o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+    o.type = "sine"; o.frequency.value = fr;
+    f.type = "lowpass"; f.frequency.value = i === 0 ? 160 : 240;
+    g.gain.value = i === 0 ? 0.028 : i === 1 ? 0.016 : 0.012;
+    lfo.frequency.value = 0.14 + i * 0.07; lg.gain.value = 0.012;
+    lfo.connect(lg).connect(g.gain); o.connect(f).connect(g).connect(musicGain);
+    o.start(); lfo.start();
+  });
+  function pluckGuitar(freq, t, vol = 0.09) {
+    if (!ctx || !musicGain) return;
+    let o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+    o.type = "triangle"; o.frequency.setValueAtTime(freq, t);
+    o2.type = "sawtooth"; o2.frequency.setValueAtTime(freq * 2, t);
+    f.type = "lowpass"; f.frequency.setValueAtTime(1900, t); f.frequency.exponentialRampToValueAtTime(340, t + 1.9);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.014); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
+    let g2 = ctx.createGain(); g2.gain.value = 0.18;
+    o.connect(f); o2.connect(g2).connect(f); f.connect(g).connect(musicGain);
+    o.start(t); o2.start(t); o.stop(t + 2.5); o2.stop(t + 2.5);
+  }
+  function playFlute(freq, t, dur = 1.9, vol = 0.068) {
+    if (!ctx || !musicGain) return;
+    let o = ctx.createOscillator(), g = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain(), lp = ctx.createBiquadFilter();
+    o.type = "sine"; o.frequency.setValueAtTime(freq * 0.97, t); o.frequency.exponentialRampToValueAtTime(freq, t + 0.18);
+    vib.frequency.value = 5.1; vg.gain.value = freq * 0.009; vib.connect(vg).connect(o.frequency);
+    lp.type = "lowpass"; lp.frequency.value = 1400;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.28);
+    g.gain.setValueAtTime(vol * 0.85, t + dur * 0.65); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp).connect(g).connect(musicGain);
+    o.start(t); vib.start(t); o.stop(t + dur + 0.1); vib.stop(t + dur + 0.1);
+  }
+  function playPulse(t, vol = 0.09) {
+    if (!ctx || !musicGain) return;
+    let o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine"; o.frequency.setValueAtTime(86, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.19);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    o.connect(g).connect(musicGain); o.start(t); o.stop(t + 0.26);
+  }
+  // Classic frontier D-Dorian chord progression (Dm - C - Bb - Am - Gm - F - C - Dm)
+  const chords = [
+    [146.83, 220.00, 261.63, 349.23],
+    [130.81, 196.00, 261.63, 329.63],
+    [116.54, 174.61, 233.08, 293.66],
+    [110.00, 164.81, 220.00, 261.63],
+    [196.00, 233.08, 293.66, 392.00],
+    [174.61, 220.00, 261.63, 349.23],
+    [130.81, 196.00, 261.63, 329.63],
+    [146.83, 220.00, 293.66, 349.23],
+  ];
+  const melody = [
+    587.33, 0, 523.25, 440.00, 523.25, 0, 392.00, 0,
+    440.00, 523.25, 587.33, 659.25, 587.33, 0, 523.25, 440.00,
+    349.23, 392.00, 440.00, 0, 523.25, 440.00, 392.00, 0,
+    440.00, 0, 349.23, 329.63, 293.66, 0, 0, 0,
+  ];
+  let step = 0;
+  musicTimer = setInterval(() => {
+    if (!ctx || ctx.state !== "running") return;
+    const nowT = ctx.currentTime + 0.04;
+    const bar = Math.floor(step / 4) % chords.length;
+    const beat = step % 4;
+    const ch = chords[bar];
+    const danger = typeof predators !== "undefined" && predators.some(pr => pr.hp > 0 && dist(pr, p || { x: 0, z: 0 }) < 20);
+    const gallop = typeof p !== "undefined" && p && p.mode === "horse" && keys.shift;
+    // Duck music gently during NPC dialogues and cutscenes
+    const duck = speaker || cut ? 0.28 : 0.62;
+    musicGain.gain.setTargetAtTime(duck, nowT, 0.25);
+    // Acoustic guitar fingerpicking pattern
+    pluckGuitar(ch[beat], nowT, beat === 0 ? 0.088 : 0.062);
+    if (beat === 1 || beat === 3) pluckGuitar(ch[(beat + 1) % 4] * 1.0, nowT + 0.29, 0.042);
+    // Soaring bansuri / frontier flute solo every 2nd beat
+    const mNote = melody[step % melody.length];
+    if (mNote && (!speaker || step % 4 === 0)) playFlute(mNote, nowT + 0.06, 1.85, 0.056);
+    // Subtle frontier heartbeat drum during combat / predator encounter / gallop
+    if ((danger || gallop) && (beat === 0 || beat === 2)) playPulse(nowT, danger ? 0.12 : 0.07);
+    step++;
+  }, 620);
+}
+function roarSfx(isLion = false) {
+  if (!ctx || !gain) return;
+  const nowT = ctx.currentTime, dur = isLion ? 1.35 : 1.05;
+  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate), d = buf.getChannelData(0);
+  let lp = 0;
+  for (let i = 0; i < d.length; i++) {
+    const u = i / d.length;
+    const env = Math.sin(Math.min(1, u * 5) * 1.57) * Math.pow(1 - u, 0.9);
+    const grit = Math.sin(u * (isLion ? 260 : 340) + Math.sin(u * 40) * 2.5);
+    lp = lp * 0.85 + (Math.random() * 2 - 1) * 0.15;
+    d[i] = (grit * 0.45 + lp * 1.2) * env;
+  }
+  const s = ctx.createBufferSource(); s.buffer = buf;
+  const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.setValueAtTime(isLion ? 240 : 320, nowT); f.frequency.exponentialRampToValueAtTime(isLion ? 110 : 145, nowT + dur); f.Q.value = 1.6;
+  const g = ctx.createGain(); g.gain.value = 0.28;
+  s.connect(f).connect(g).connect(gain); s.start(nowT);
+}
+function chime(f = 523) {
+  if (!ctx) return;
+  [1, 2.02, 3.01].forEach((m, i) => {
+    let o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine"; o.frequency.value = f * m;
+    g.gain.setValueAtTime(0.055 / (i + 1), ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 2.4 - i * 0.5);
+    o.connect(g).connect(gain); o.start(); o.stop(ctx.currentTime + 2.5);
+  });
+}
+function thunder() {
+  if (!ctx) return;
+  let len = ctx.sampleRate * 2.6, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0), lp = 0;
+  for (let i = 0; i < len; i++) { lp = lp * 0.96 + (Math.random() * 2 - 1) * 0.04; let env = Math.sin(Math.min(1, i / (ctx.sampleRate * 0.35)) * 1.57) * Math.pow(1 - i / len, 1.45); d[i] = lp * env * 4.5; }
+  let s = ctx.createBufferSource(); s.buffer = buf;
+  let f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 180;
+  s.connect(f).connect(gain); s.start();
+}
+function sfxWeapon(kind) {
+  if (!ctx) return;
+  if (kind === 0) {
+    let o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "triangle"; o.frequency.setValueAtTime(210, ctx.currentTime); o.frequency.exponentialRampToValueAtTime(72, ctx.currentTime + 0.14);
+    g.gain.setValueAtTime(0.16, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
+    o.connect(g).connect(gain); o.start(); o.stop(ctx.currentTime + 0.2);
+  } else {
+    [420, 760, 1180].forEach((fr, i) => {
+      let o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sawtooth"; o.frequency.setValueAtTime(fr, ctx.currentTime); o.frequency.exponentialRampToValueAtTime(fr * 0.65, ctx.currentTime + 0.16);
+      g.gain.setValueAtTime(0.045 / (i + 1), ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
+      let f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1600;
+      o.connect(f).connect(g).connect(gain); o.start(); o.stop(ctx.currentTime + 0.2);
+    });
+  }
+}
+function tone(f, t) {
+  if (!ctx) return;
+  let s = ctx.createOscillator(),
+    g = ctx.createGain();
+  s.frequency.value = f;
+  g.gain.value = 0.15;
+  g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t);
+  s.connect(g).connect(gain);
+  s.start();
+  s.stop(ctx.currentTime + t);
+}
+$("sound").onclick = () => {
+  audio();
+  volume(vol ? 0 : 0.45);
+};
+$("full").onclick = () =>
+  document.fullscreenElement
+    ? document.exitFullscreen()
+    : document.documentElement.requestFullscreen();
+
+const group = (parent = scene, x = 0, y = 0, z = 0) => {
+  let o = new T.Group();
+  parent.add(o);
+  o.position.set(x, y, z);
+  return o;
+};
+const birds = [],
+  deer = [],
+  foam = [];
+let action = 0;
+const mats = {},
+  geos = {},
+  obstacles = [],
+  items = [],
+  actors = [];
+function mesh(parent, g, c, x, y, z, w = 1, h = 1, d = 1) {
+  let m = new T.Mesh(
+    g,
+    typeof c === "object"
+      ? c
+      : (mats[c] ??= new T.MeshStandardMaterial({ color: c })),
+  );
+  parent.add(m);
+  m.scale.set(w, h, d);
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+const shape =
+    (g) =>
+    (a, c, ...r) =>
+      mesh(a, g, c, ...r),
+  box = shape(new T.BoxGeometry()),
+  ball = shape(new T.SphereGeometry(0.5, 16, 12)),
+  pole = shape(new T.CylinderGeometry(0.5, 0.5, 1, 12)),
+  rock = shape(new T.DodecahedronGeometry(0.5, 1));
+const brown = 0x63371e,
+  gold = 0xe4ab47,
+  red = 0xba3720,
+  hair = 0x211915,
+  skin = 0x874929,
+  cream = 0xf1d5a0;
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clone as cloneRig } from "three/examples/jsm/utils/SkeletonUtils.js";
+import male from "./assets/Male.json";
+import female from "./assets/Female.json";
+import longHair from "./assets/Long.json";
+import shortHair from "./assets/SimpleParted.json";
+import beard from "./assets/Beard.json";
+import tracks from "./assets/clips.json";
+let models,
+  frameStep = 0.016,
+  altitude = 0,
+  vertical = 0,
+  attackUntil = 0;
+const readFloats = (s) =>
+  new Float32Array(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
+const animations = Object.fromEntries(
+  Object.entries(tracks).map(([name, list]) => [
+    name,
+    new T.AnimationClip(
+      name,
+      -1,
+      list.map(
+        ([bone, q, t, data]) =>
+          new (q ? T.QuaternionKeyframeTrack : T.VectorKeyframeTrack)(
+            bone + (q ? ".quaternion" : ".position"),
+            readFloats(t),
+            readFloats(data),
+          ),
+      ),
+    ),
+  ]),
+);
+async function loadPeople() {
+  const loader = new GLTFLoader();
+  models = await Promise.all(
+    [male, female, shortHair, longHair, beard].map(
+      async (json) => (await loader.parseAsync(JSON.stringify(json), "")).scene,
+    ),
+  );
+  await Promise.all([heads(),landscape()]);start(false,true);menu();
+}
+function person(color) {
+  let root = group(),
+    player = color === 0x187079,
+    f = [0xe88621, 0x7b2943, 0x863828, 0x37594f].includes(color),
+    model = cloneRig(models[+f]);
+  root.add(model);
+  model.updateMatrixWorld();
+  let bone = (n) => model.getObjectByName(n),
+    head = bone("Head"),
+    pelvis = bone("pelvis"),
+    chest = bone("spine_03");
+  model.traverse((m) => {
+    if (!m.isSkinnedMesh) return;
+    m.castShadow = true;
+    m.frustumCulled = false;
+    if (!/superhero/i.test(m.name)){m.visible=false;return}
+    let g = (m.geometry = m.geometry.clone()),
+      pos = g.attributes.position,
+      normal = g.attributes.normal,
+      colors = [],
+      cloth = [],
+      c = new T.Color();
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i),
+        y = pos.getY(i),
+        z = pos.getZ(i),
+        h = y / (f ? 1.766 : 1.81),
+        w = abs(x),
+        exposed =
+          (h > 0.852 && w < 0.115) || (w > (f ? 0.567 : 0.64) && h > 0.6),
+        pad = 0;
+      if (exposed) c.set(0xffffff);
+      else {
+        let boot = h < 0.21,
+          pants = h < 0.531,
+          belt = h < 0.588 && !pants;
+        pad = boot ? 0.014 : pants ? 0.033 : belt ? 0.036 : 0.026;
+        if (w > 0.29) pad = 0.018;
+        pad += 0.006 * sin(y * 92 + x * 48 + z * 38);
+        c.set(boot ? 0x452919 : pants ? 0xe6c38d : belt ? 0x613116 : color);
+        if (
+          abs(h - 0.55) < 0.008 ||
+          abs(h - 0.212) < 0.006 ||
+          (abs(w - 0.54) < 0.009 && h > 0.64)
+        )
+          c.set(0xe7ad49);
+        pos.setXYZ(
+          i,
+          x + normal.getX(i) * pad,
+          y + normal.getY(i) * pad,
+          z + normal.getZ(i) * pad,
+        );
+      }
+      colors.push(c.r, c.g, c.b);
+      cloth.push(exposed ? 0 : 1, x * 2.5 + z * 1.1, y * 2.1);
+    }
+    // Preserve real smooth shoulders, collarbones & lower neck; only remove head/skull strictly above the neck base!
+    const keep=[]
+    const ix=g.index.array
+    for(let k=0;k<ix.length;k+=3){
+      let a=ix[k],b=ix[k+1],d=ix[k+2];
+      let my=(pos.getY(a)+pos.getY(b)+pos.getY(d))/3;
+      let mx=abs((pos.getX(a)+pos.getX(b)+pos.getX(d))/3);
+      if(my>(f?1.552:1.615)&&mx<0.11)continue;
+      if(my>(f?1.59:1.66))continue;
+      keep.push(a,b,d);
+    }
+    g.setIndex(keep)
+    g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+    g.setAttribute("tailor", new T.Float32BufferAttribute(cloth, 3));
+    m.material = m.material.clone();
+    m.material.vertexColors = true;
+    m.material.roughness = 0.85;
+    m.material.onBeforeCompile = (s) => {
+      s.uniforms.fiber = { value: linen };
+      s.vertexShader =
+        "attribute vec3 tailor; varying vec3 cloth;\n" +
+        s.vertexShader.replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\n cloth=tailor;",
+        );
+      s.fragmentShader =
+        "uniform sampler2D fiber; varying vec3 cloth;\n" +
+        s.fragmentShader.replace(
+          "#include <map_fragment>",
+          "vec3 skinTex=texture2D(map,vMapUv).rgb;float weave=texture2D(fiber,cloth.yz).g;diffuseColor.rgb*=mix(skinTex,vec3(.51+weave*5.),smoothstep(.12,.85,cloth.x));",
+        );
+    };
+  });
+  const identity=player?0:f?(color===0xe88621||color===0x37594f?1:3):color===0x717429?0:2
+  const face=portraits[identity].clone()
+  face.geometry.computeBoundingBox()
+  // Measure real cylindrical neck-ring centroid (for aisha_formal, 0..0.22 is her chest V-tip, neck is 0.30..0.44!)
+  const fp=face.geometry.attributes.position, fb=face.geometry.boundingBox, fh=fb.max.y-fb.min.y;
+  const loFrac=identity===3?0.30:0.0, hiFrac=identity===3?0.44:0.14;
+  let bX=0,bZ=0,bN=0;
+  for(let vi=0;vi<fp.count;vi++){const fy=fp.getY(vi); if(fy>=fb.min.y+fh*loFrac&&fy<=fb.min.y+fh*hiFrac){bX+=fp.getX(vi);bZ+=fp.getZ(vi);bN++;}}
+  bX=bN?bX/bN:0; bZ=bN?bZ/bN:0;
+  const targetH=identity===1?0.365:identity===3?0.388:0.325;
+  const scale=targetH/fh;
+  face.scale.setScalar(scale);
+  face.position.set(-bX*scale,(f?1.768:1.828)-fb.max.y*scale,(f?-0.026:-0.016)-bZ*scale);
+  model.add(face);model.updateMatrixWorld();head.attach(face);root.face=face
+  function anchor(b, y) {
+    let child = group(model, 0, y);
+    model.updateMatrixWorld();
+    b.attach(child);
+    return child;
+  }
+  root.body = anchor(chest, f ? 0.925 : 0.96);
+  root.hand = group(bone("hand_r"), 0, 0.056, 0);
+  root.hand.rotation.z = PI;
+  let waist = anchor(pelvis, f ? 0.89 : 0.945),
+    coat = new T.MeshStandardMaterial({
+      color: player ? 0xffffff : color,
+      map: player ? linen : null,
+      roughness: .84,
+      side: T.DoubleSide,
+    });
+  form(
+    waist,
+    coat,
+    [
+      [-0.26, 0.3, 0.26],
+      [-0.215, 0.29, 0.255],
+      [-0.04, 0.265, 0.238],
+      [0.135, 0.205, 0.19],
+    ],
+    0.047,
+  );
+  for (let y of [-0.232, -0.208])
+    pole(waist, gold, 0, y, 0, 0.611, 0.009, 0.535);
+  for (let i = 0; i < 5; i++) {
+    let sash = pole(
+      waist,
+      i === 1 ? 0xe9b949 : 0xa65521,
+      0,
+      0.05 + i * 0.023,
+      0,
+      0.509 - i * 0.012,
+      0.031,
+      0.436 - i * 0.009,
+    );
+    sash.rotation.z = 0.056 * sin(i * 1.8);
+  }
+  // Clean body-hugging collar trim band + subtle diagonal royal silk sash resting on torso (zero floating bib!)
+  let wrap = anchor(chest, f ? 1.455 : 1.495);
+  const shawlColor=player?0xbc3211:f?0x8f2419:0x7d2317;
+  const shawlMat=new T.MeshStandardMaterial({color:shawlColor,map:getWeave(),roughness:.86,side:T.DoubleSide});
+  const goldTrim=new T.MeshStandardMaterial({color:gold,metalness:.86,roughness:.26});
+  // Tight collar band wrapping right around the real fabric neckline (hides head/neck transition naturally)
+  const collarY=identity===3?0.044:f?0.052:0.068, cRx=identity===3?0.068:f?0.064:0.078, cRz=identity===3?0.064:f?0.06:0.074;
+  tube(wrap,shawlMat,f?0.022:0.024,Array.from({length:22},(_,i)=>{let a=i*PI*2/21;return [cRx*cos(a),collarY-0.01*sin(a),cRz*sin(a)-(f?0.022:0.014)]}));
+  tube(wrap,goldTrim,0.0045,Array.from({length:22},(_,i)=>{let a=i*PI*2/21;return [(cRx+0.018)*cos(a),collarY-0.008*sin(a)-0.01,(cRz+0.018)*sin(a)-(f?0.022:0.014)]}));
+  if(!f){
+    tube(wrap,shawlMat,.022,[[-.145,.02,-.02],[-.11,-.07,.135],[.03,-.24,.155],[.145,-.33,.095]]);
+    tube(wrap,goldTrim,.005,[[-.142,.025,-.006],[-.106,-.066,.151],[.032,-.236,.172],[.14,-.325,.11]]);
+  }
+  if (player) {
+    let band = anchor(head, 1.735);
+    const bandMat=new T.MeshStandardMaterial({color:0x7c2018,roughness:.88});
+    for (let i = 0; i < 2; i++) {
+      const ribbon = pole(band, bandMat, 0, 0.012 * i, -0.028, 0.194, 0.021, 0.214);
+      ribbon.rotation.z = 0.06 * (i - 0.5);
+    }
+    mesh(band,new T.OctahedronGeometry(.017),goldTrim,0,.008,.079);
+  }
+  // GPU vertex-shader fluttering cape (zero CPU computeVertexNormals overhead!)
+  const uCape={value:new T.Vector3(0,0,0)};
+  const capeMat=new T.MeshStandardMaterial({color:0xbc3211,map:getWeave(),roughness:.82,side:T.DoubleSide});
+  capeMat.onBeforeCompile=sh=>{
+    sh.uniforms.uCape=uCape;
+    sh.vertexShader="uniform vec3 uCape;\n"+sh.vertexShader.replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\n float vC=clamp(-position.y,0.,1.); float spd=uCape.y; float rd=uCape.z; float tC=uCape.x; transformed.z-=vC*(.12+spd*.36+rd*.34)+.028*vC*sin(tC*(3.6+spd*3.)+position.y*7.5+position.x*11.); transformed.x+=vC*.09*sin(tC*2.7+position.y*4.);"
+    );
+  };
+  let cape = mesh(
+    wrap,
+    new T.PlaneGeometry(0.28, 0.92, 8, 16).translate(0.06, -0.46, -0.145),
+    capeMat,
+    0,
+    0,
+    0,
+  );
+  cape.userData.uCape=uCape;
+  root.cape = cape;
+  let mix = new T.AnimationMixer(model),
+    current,
+    actions = {},
+    rideApplied = false,
+    savedLegs = [];
+  let footSaved = [];
+  root.applyFeetSlope = (ang) => {
+    if (abs(ang) < 0.01) return;
+    for (let n of ["foot_l", "foot_r"]) {
+      const fb = bone(n);
+      if (fb) { footSaved.push([fb, fb.quaternion.clone()]); fb.rotateX(ang); }
+    }
+  };
+  root.pose = (u, s, ride) => {
+    if (footSaved.length) {
+      footSaved.forEach(([b, q]) => b.quaternion.copy(q));
+      footSaved.length = 0;
+    }
+    if (rideApplied) {
+      savedLegs.forEach(([b, q]) => b.quaternion.copy(q));
+      savedLegs.length = 0;
+      rideApplied = false;
+    }
+    if (!player && dist(root.position, p) > 52) {
+      root.visible = false;
+      return;
+    }
+    if (!player) root.visible = true;
+    let moving = s > 0.18,
+      swimming = player && p.mode === "foot" && floor(p.x, p.z) < -0.48;
+    let name = player&&time<action&&time>attackUntil&&!ride&&!moving?"Interact":ride
+      ? "Sitting_Idle_Loop"
+      : swimming
+        ? moving
+          ? "Swim_Fwd_Loop"
+          : "Swim_Idle_Loop"
+        : player && altitude > 0.03
+          ? "Jump_Loop"
+          : player && keys.control
+            ? moving
+              ? "Crouch_Fwd_Loop"
+              : "Crouch_Idle_Loop"
+            : player && attackUntil > time
+              ? weapon === 1 || weapon === 2
+                ? "Sword_Attack"
+                : "Punch_Jab"
+              : moving
+                ? !player || keys.c
+                  ? "Walk_Loop"
+                  : keys.shift
+                    ? "Sprint_Loop"
+                    : "Jog_Fwd_Loop"
+                : root.talking
+                  ? "Idle_Talking_Loop"
+                  : "Idle_Loop";
+    let a = (actions[name] ??= mix.clipAction(animations[name]));
+    if (current !== a) {
+      current?.fadeOut(0.16);
+      a.reset().play();
+      if (current) a.fadeIn(0.16);
+      current = a;
+    }
+    a.timeScale=name==="Jog_Fwd_Loop"?1.18:name==="Sprint_Loop"?1.1:name==="Walk_Loop"?1.06:1;
+    mix.update(frameStep);
+    let sec=performance.now()*.001,blink=max(0,cos(sec*1.65+identity))**170
+    for(let [key,index] of Object.entries(face.morphTargetDictionary)){
+    face.morphTargetInfluences[index]=key.includes('eyeBlink')?blink:key==='jawOpen'?(root.talking?.18+.16*sin(sec*19):.01):key.includes('Smile')?(root.talking&&p.honor>=0?.28:.04):key==='browInnerUp'?.14+.09*sin(sec*3):0}
+    if (ride) {
+      model.position.y = 0.89 - pelvis.position.y;
+      for (let side of ["l", "r"]) {
+        let thigh = bone("thigh_" + side);
+        let calf = bone("calf_" + side);
+        if (thigh) {
+          savedLegs.push([thigh, thigh.quaternion.clone()]);
+          thigh.rotateX(-0.16);
+          thigh.rotateY((side === "l" ? 1 : -1) * 0.12);
+          thigh.rotateZ((side === "l" ? -1 : 1) * 0.22);
+        }
+        if (calf) {
+          savedLegs.push([calf, calf.quaternion.clone()]);
+          calf.rotateX(0.28);
+        }
+      }
+      rideApplied = true;
+    } else model.position.y = 0;
+    cape.userData.uCape.value.set(time, s, ride ? 1 : 0);
+  };
+  return root;
+}
+
+function mount() {
+  let o = group(), legs = [];
+  // Procedural bay equine coat sheen texture
+  const cc = document.createElement("canvas"); cc.width = cc.height = 128;
+  const ca = cc.getContext("2d"); ca.fillStyle = "#888"; ca.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 3600; i++) { ca.fillStyle = i % 2 ? "#aaa4" : "#5554"; ca.fillRect((i * 47) % 128, (i * 29) % 128, 4, 1); }
+  const coatTex = new T.CanvasTexture(cc); coatTex.wrapS = coatTex.wrapT = T.RepeatWrapping; coatTex.repeat.set(3, 2);
+  const bayMat = new T.MeshStandardMaterial({ color: 0x5c2e17, bumpMap: coatTex, bumpScale: 0.008, roughness: 0.56, metalness: 0.04 });
+  const darkPoint = new T.MeshStandardMaterial({ color: 0x1d130e, bumpMap: coatTex, bumpScale: 0.006, roughness: 0.58 });
+  const maneMat = new T.MeshStandardMaterial({ color: 0x140d0a, roughness: 0.88, side: T.DoubleSide });
+  const leatherMat = new T.MeshStandardMaterial({ color: 0x3b2112, roughness: 0.52, metalness: 0.08 });
+  const brassMat = new T.MeshStandardMaterial({ color: 0xdca542, roughness: 0.24, metalness: 0.88 });
+  const ironMat = new T.MeshStandardMaterial({ color: 0x52585e, roughness: 0.34, metalness: 0.86 });
+  const hoofMat = new T.MeshStandardMaterial({ color: 0x1a1715, roughness: 0.42 });
+  const eyeMat = new T.MeshStandardMaterial({ color: 0x0a0909, roughness: 0.08, metalness: 0.15 });
+  const blazeMat = new T.MeshStandardMaterial({ color: 0xefe3ce, roughness: 0.82 });
+
+  // Torso barrel (sculpted withers, ribcage, tucked flank, sloped croup)
+  const body = form(o, bayMat, [
+    [-0.96, 0.06, 0.09, -0.02],
+    [-0.84, 0.28, 0.31, 0.03],
+    [-0.58, 0.36, 0.38, 0.05],
+    [-0.25, 0.34, 0.34, 0.02],
+    [0.08, 0.35, 0.35, 0.01],
+    [0.44, 0.33, 0.37, 0.03],
+    [0.68, 0.29, 0.34, 0.04],
+    [0.84, 0.18, 0.22, 0.03],
+    [0.92, 0.06, 0.08, 0.01],
+  ]);
+  body.rotation.x = PI / 2; body.position.y = 1.24;
+  // Muscular shoulder & haunch contours
+  for (let s of [-1, 1]) {
+    ball(o, bayMat, s * 0.1, 1.24, 0.44, 0.32, 0.48, 0.46);
+    ball(o, bayMat, s * 0.11, 1.26, -0.54, 0.33, 0.48, 0.5);
+  }
+  // Arched muscular neck (tapered loft from chest/withers to poll)
+  const neck = form(o, bayMat, [
+    [0, 0.24, 0.29, 0],
+    [0.24, 0.21, 0.25, 0.09],
+    [0.48, 0.17, 0.2, 0.18],
+    [0.72, 0.135, 0.16, 0.29],
+    [0.92, 0.11, 0.125, 0.38],
+  ]);
+  neck.position.set(0, 1.33, 0.62); neck.rotation.x = 0.22;
+  // Refined sculpted head group
+  const hd = group(o, 0, 2.15, 1.12); hd.rotation.x = 0.58;
+  const skull = form(hd, bayMat, [
+    [-0.12, 0.09, 0.12],
+    [0.04, 0.13, 0.155],
+    [0.18, 0.115, 0.135],
+    [0.34, 0.075, 0.092],
+    [0.46, 0.062, 0.076],
+    [0.52, 0.048, 0.056],
+  ]);
+  skull.rotation.x = PI / 2; skull.position.set(0, -0.02, -0.02);
+  // Dark bay muzzle tip, nostrils & white forehead blaze
+  ball(hd, darkPoint, 0, -0.03, 0.47, 0.118, 0.128, 0.145);
+  box(hd, blazeMat, 0, 0.088, 0.19, 0.042, 0.018, 0.34).rotation.x = 0.12;
+  for (let s of [-1, 1]) {
+    ball(hd, eyeMat, s * 0.115, 0.065, 0.085, 0.038, 0.04, 0.046);
+    ball(hd, hoofMat, s * 0.042, -0.015, 0.515, 0.022, 0.028, 0.02);
+    // Pointed alert ears angled slightly forward
+    const ear = mesh(hd, new T.ConeGeometry(0.038, 0.185, 7), bayMat, s * 0.078, 0.19, -0.07);
+    ear.rotation.set(0.28, 0, -s * 0.22);
+    // Forelock tuft
+    mesh(hd, new T.PlaneGeometry(0.09, 0.22), maneMat, 0, 0.14, 0.03).rotation.x = -0.35;
+  }
+  // Royal brass & leather bridle + reins running toward rider hands
+  tube(hd, leatherMat, 0.011, [[-0.1, 0.1, -0.02], [-0.12, 0.0, 0.16], [-0.08, -0.06, 0.36], [0, -0.085, 0.38], [0.08, -0.06, 0.36], [0.12, 0.0, 0.16], [0.1, 0.1, -0.02]]);
+  tube(hd, brassMat, 0.0085, [[-0.105, 0.09, 0.02], [0, 0.12, 0.07], [0.105, 0.09, 0.02]]);
+  for (let s of [-1, 1]) {
+    mesh(hd, new T.TorusGeometry(0.024, 0.005, 6, 12), brassMat, s * 0.078, -0.06, 0.38).rotation.y = PI / 2;
+    tube(o, leatherMat, 0.009, [[s * 0.09, 1.93, 1.38], [s * 0.24, 1.67, 0.88], [s * 0.18, 1.72, 0.28]]);
+  }
+  // Layered flowing mane along arched crest
+  for (let i = 0; i < 12; i++) {
+    let t = i / 11;
+    let mCard = mesh(o, new T.PlaneGeometry(0.11, 0.26 + 0.1 * sin(t * PI)), maneMat, 0.035 * (i % 2 ? 1 : -1), 1.62 + t * 0.62, 0.52 + t * 0.5);
+    mCard.rotation.set(0.55, PI / 2, 0.22 * (i % 2 ? 1 : -1));
+  }
+  // Flowing multi-strand horse tail
+  const tailGrp = group(o, 0, 1.35, -0.9);
+  for (let k = -2; k <= 2; k++) {
+    const seg = tube(tailGrp, maneMat, 0.036 - abs(k) * 0.006, [[k * 0.022, 0, 0], [k * 0.038, -0.26, -0.15], [k * 0.055, -0.62, -0.24], [k * 0.04, -0.88, -0.2]]);
+    seg.castShadow = true;
+  }
+  // Royal quilted velvet saddlecloth (tinted dynamically by p.tint) + leather saddle + brass stirrups + bedroll
+  const clothMat = new T.MeshStandardMaterial({ color: red, map: getWeave(), roughness: 0.76 });
+  o.cloth = form(o, clothMat, [[-0.45, 0.37, 0.32], [0, 0.39, 0.38], [0.45, 0.36, 0.3]], 0.008);
+  o.cloth.rotation.z = PI / 2; o.cloth.scale.set(1.02, 1.0, 1.15); o.cloth.position.set(0, 1.31, -0.02);
+  // Gold embroidered border around saddlecloth
+  for (let s of [-1, 1]) {
+    box(o, brassMat, s * 0.395, 1.16, -0.02, 0.014, 0.028, 0.86);
+    box(o, leatherMat, s * 0.35, 1.24, 0.14, 0.022, 0.44, 0.05);
+    // Stirrup leathers & iron stirrups
+    tube(o, leatherMat, 0.012, [[s * 0.28, 1.5, -0.08], [s * 0.38, 1.15, -0.08], [s * 0.35, 0.92, -0.08]]);
+    mesh(o, new T.TorusGeometry(0.055, 0.009, 6, 14), ironMat, s * 0.35, 0.89, -0.08).rotation.y = PI / 2;
+  }
+  // Sculpted saddle seat, pommel, cantle & rolled blanket + leather saddlebags
+  ball(o, leatherMat, 0, 1.58, -0.04, 0.34, 0.14, 0.62);
+  ball(o, leatherMat, 0, 1.66, 0.21, 0.22, 0.15, 0.13);
+  ball(o, leatherMat, 0, 1.67, -0.29, 0.26, 0.16, 0.12);
+  const roll = pole(o, new T.MeshStandardMaterial({ color: 0x8b2819, roughness: 0.9 }), 0, 1.62, -0.45, 0.16, 0.46, 0.16);
+  roll.rotation.z = PI / 2;
+  for (let s of [-1, 1]) box(o, leatherMat, s * 0.29, 1.38, -0.4, 0.11, 0.22, 0.24);
+  // Articulated 2-joint legs (upper leg -> hinged knee/hock -> cannon -> pastern -> flared hoof)
+  for (let s of [-1, 1]) {
+    for (let t of [-1, 1]) {
+      const front = t > 0;
+      const hip = group(o, s * 0.21, 1.18, t * 0.56);
+      const knee = group(hip, 0, -0.48, front ? 0.01 : -0.06);
+      // Upper muscular leg
+      form(hip, bayMat, [[-0.48, 0.062, 0.072], [-0.26, 0.095, 0.118], [0.02, 0.125, front ? 0.145 : 0.175]]);
+      // Cannon bone + fetlock + dark bay sock
+      form(knee, darkPoint, [[-0.56, 0.044, 0.052], [-0.46, 0.056, 0.06], [-0.24, 0.046, 0.052], [0, 0.058, 0.064]]);
+      // Angled pastern + flared hoof
+      pole(knee, darkPoint, 0, -0.62, 0.03, 0.074, 0.12, 0.088).rotation.x = 0.28;
+      pole(knee, hoofMat, 0, -0.69, 0.055, 0.125, 0.09, 0.145);
+      legs.push({ hip, knee, front });
+    }
+  }
+  o.pose = (s) => {
+    tailGrp.rotation.x = 0.16 + 0.25 * s + 0.08 * sin(time * 3.1);
+    tailGrp.rotation.z = 0.07 * sin(time * 2.2);
+    hd.rotation.x = 0.54 + 0.06 * s * sin(phase * 2) + 0.03 * sin(time * 1.4);
+    legs.forEach(({ hip, knee, front }, i) => {
+      let u = phase + (i === 0 || i === 3 ? PI : 0);
+      hip.rotation.x = sin(u) * s * 0.52;
+      knee.rotation.x = front ? -max(0, -cos(u)) * s * 0.58 : max(0, cos(u)) * s * 0.52;
+      hip.position.y = 1.18 + 0.07 * max(0, cos(u)) * s;
+    });
+  };
+  return o;
+}
+function ship() {
+  let o = group();
+  const hullMat = new T.MeshStandardMaterial({ color: 0x4b2a16, map: granite, roughness: 0.78 });
+  const deckMat = new T.MeshStandardMaterial({ color: 0x764928, roughness: 0.85 });
+  const brassB = new T.MeshStandardMaterial({ color: 0xdca444, metalness: 0.85, roughness: 0.28 });
+  // Curved teak hull loft with raised graceful prow & stern
+  const hHull = form(o, hullMat, [
+    [-3.1, 0.04, 0.08, 0.55],
+    [-2.5, 0.34, 0.26, 0.18],
+    [-1.4, 0.74, 0.46, 0],
+    [0, 0.94, 0.52, -0.02],
+    [1.4, 0.78, 0.46, 0],
+    [2.5, 0.38, 0.28, 0.22],
+    [3.15, 0.05, 0.08, 0.72],
+  ]);
+  hHull.rotation.x = PI / 2; hHull.position.y = 0.02;
+  // Dark interior deck, thwarts (rowing benches), gunwales, rudder & prow finial
+  box(o, deckMat, 0, 0.36, 0, 1.32, 0.08, 3.8);
+  for (let zt of [-1.2, -0.2, 0.9]) box(o, hullMat, 0, 0.5, zt, 1.56, 0.09, 0.32);
+  for (let s of [-1, 1]) box(o, hullMat, s * 0.76, 0.52, 0, 0.12, 0.22, 4.3);
+  box(o, hullMat, 0, 0.05, -2.95, 0.1, 0.85, 0.55);
+  ball(o, brassB, 0, 0.82, 3.12, 0.16, 0.2, 0.16);
+  // Mast, yardarm, stays/rigging & bow lantern
+  pole(o, hullMat, 0, 2.95, 0.75, 0.11, 5.5, 0.11);
+  tube(o, 0x3b2a1e, 0.014, [[0, 5.5, 0.75], [0, 0.85, 2.95]]);
+  tube(o, 0x3b2a1e, 0.012, [[0, 5.5, 0.75], [-0.72, 0.6, -1.6]]);
+  tube(o, 0x3b2a1e, 0.012, [[0, 5.5, 0.75], [0.72, 0.6, -1.6]]);
+  const yard = pole(o, hullMat, -0.65, 3.7, 0.55, 0.055, 4.9, 0.055);
+  yard.rotation.set(0.24, 0, 0.54);
+  // Curved billowing lateen sail
+  const sg = new T.PlaneGeometry(3.2, 3.8, 12, 12);
+  const sp = sg.attributes.position;
+  for (let i = 0; i < sp.count; i++) {
+    let x = sp.getX(i), y = sp.getY(i), u = (x + 1.6) / 3.2, v = (y + 1.9) / 3.8;
+    // Taper to triangular lateen sail with natural wind belly
+    let tx = x * (1 - v * 0.88);
+    let tz = 0.52 * sin(u * PI) * sin(v * PI) + (1 - v) * 0.12;
+    sp.setXYZ(i, tx - 0.95 + v * 0.9, y + 3.45, tz + 0.55);
+  }
+  sg.computeVertexNormals();
+  mesh(o, sg, new T.MeshStandardMaterial({ color: 0xf2dfc0, map: getWeave(), roughness: 0.88, side: T.DoubleSide }), 0, 0, 0);
+  // Warm bow brass lantern glow
+  const bl = new T.Mesh(new T.SphereGeometry(0.09, 8, 8), new T.MeshBasicMaterial({ color: 0xffd27a }));
+  bl.position.set(0, 1.05, 2.7); o.add(bl);
+  return o;
+}
+function heart(x, z) {
+  let island = 10 - hypot(x + 69, z),
+    coast =
+      x +
+      40 +
+      clamp((abs(z) - 10) / 25, 0, 1) * (6 * sin(z * 0.14) + 3 * cos(z * 0.31));
+  if (coast < 4) return max(-5, min(1.55, max(island, coast) * 0.42));
+  let h =
+    1.68 +
+    min(1, (coast - 4) / 20) *
+      max(0, 1 - abs(x - 19) / 51) *
+      (5 + min(1, abs(z) / 25) * (3 + 2 * sin(x * 0.28) + 2 * cos(z * 0.34)));
+  h +=
+    clamp((abs(z) - 17) / 27, 0, 1) *
+      clamp((x + 36) / 30, 0, 1) *
+      (8 +
+        4 * sin(x * 0.11) +
+        4 * cos(z * 0.137) +
+        2 * cos(0.21 * x + 0.19 * z)) +
+    clamp((x - 103) / 25, 0, 1) * (9 + 5 * cos(z * 0.17));
+  h = T.MathUtils.lerp(h, 8, clamp((12 - hypot(x + 13, z + 65)) / 5, 0, 1));
+  for (let i of [0, 1, 2, 3, 5]) {
+    let site = sites[i],
+      d = (x - site.x) ** 2 + (z - site.z) ** 2;
+    if (d < 324)
+      h = T.MathUtils.lerp(
+        h,
+        [7, 10, 11, 14, 0, 12][i],
+        clamp((18 - Math.sqrt(d)) / 8, 0, 1),
+      );
+  }
+  let bend =
+    clamp((abs(z) - 8) / 24, 0, 1) *
+    clamp((abs(z - 48) - 5) / 14, 0, 1) *
+    5 *
+    sin(z * 0.12);
+  return h - max(0, 1 - abs(x - 37 - bend) / 6) * (h + 2);
+}
+function floor(x, z) {
+  if (p?.vault && abs(x - 310) < 11 && abs(z + 220) < 11) return camps[8].h - 9;
+  if (abs(x - 37) < 6.5 && abs(z - 48) < 2.5) return bridgeY(x);
+  return abs(x - 37) < 6.4 && abs(z) < 2.4
+    ? height(x < 37 ? 30.6 : 43.4, 0) * 0.2 + 3.85
+    : surface(x, z);
+}
+function surface(x, z) {
+  if (abs(x) < 144 && abs(z) < 96) return height(x, z);
+  let X = 3 * Math.floor(x / 3),
+    Z = 3 * Math.floor(z / 3),
+    u = (x - X) / 3,
+    v = (z - Z) / 3;
+  let a = height(X, Z),
+    b = height(X + 3, Z),
+    c = height(X, Z + 3),
+    d = height(X + 3, Z + 3);
+  return u + v < 1
+    ? a + (b - a) * u + (c - a) * v
+    : d + (b - d) * (1 - v) + (c - d) * (1 - u);
+}
+function noise() {
+  let c = document.createElement("canvas");
+  c.width = c.height = 512;
+  let a = c.getContext("2d");
+  a.fillStyle = "#ccc";
+  a.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 47000; i++) {
+    let w = R() ** 5 * 11 + 1;
+    a.fillStyle = R() > 0.5 ? "#fff3" : "#170c0622";
+    a.fillRect(R() * 512, R() * 512, w, w * 0.65);
+  }
+  let t = new T.CanvasTexture(c);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  return t;
+}
+const camps = [
+  [-26, 0, "Port market"],
+  [63, 0, "Royal road"],
+  ...sites.map((s) => [s.x, s.z, s.name]),
+  [310, -220, "Ivory Fort"],
+  [580, -710, "Rain terraces"],
+  [920, -420, "Kingswell"],
+  [1500, -1230, "Eastern citadel"],
+  [1270, 170, "Wind gate"],
+  [1800, 900, "Red palace"],
+  [910, 740, "Lotus fields"],
+  [460, 1340, "High pass"],
+  [220, 450, "Copper village"],
+  [170, -1530, "Tea hills"],
+  [-610, 430, "Conch haven"],
+  [-1310, -340, "Pearl island"],
+  [-1450, 1240, "Beacon isle"],
+].map(([x, z, name], id) => ({ x, z, name, id }));
+const seaLanes = [
+  [-40, 0, -610, 430],
+  [-610, 430, -1450, 1240],
+  [-40, 0, -1310, -340],
+  [-1310, -340, -610, 430],
+  [-1310, -340, -1450, 1240],
+];
+const lanes = [
+  [116, -48, 310, -220],
+  [122, 31, 220, 450],
+  [81, 48, 220, 450],
+  [69, -63, 310, -220],
+  [-13, -61, 170, -1530],
+  [310, -220, 580, -710],
+  [580, -710, 920, -420],
+  [920, -420, 310, -220],
+  [580, -710, 170, -1530],
+  [920, -420, 1500, -1230],
+  [1500, -1230, 1270, 170],
+  [920, -420, 1270, 170],
+  [1270, 170, 1800, 900],
+  [1800, 900, 910, 740],
+  [910, 740, 460, 1340],
+  [460, 1340, 220, 450],
+  [220, 450, 910, 740],
+  [220, 450, 310, -220],
+  [12, 63, 220, 450],
+  [116, -48, 122, 31],
+  ...seaLanes,
+];
+function trailDist(x, z) {
+  let d = Infinity;
+  for (let [a, b, c, f] of lanes) {
+    let dx = c - a,
+      dz = f - b,
+      u = clamp(((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz), 0, 1);
+    d = min(d, (x - a - u * dx) ** 2 + (z - b - u * dz) ** 2);
+  }
+  return Math.sqrt(d);
+}
+function wild(x, z) {
+  let shore = x + 40 + 108 * sin(z * 0.009) + 42 * cos(z * 0.023);
+  if (x < 0) {
+    for (let i = 18; i < camps.length; i++) {
+      let a = camps[i];
+      shore = max(
+        shore,
+        143 + 22 * cos(z * 0.061) - Math.sqrt((x - a.x) ** 2 + (z - a.z) ** 2),
+      );
+    }
+  }
+  let mountain = (1 + cos(x * 0.007 + z * 0.004)) * 0.5,
+    fold =
+      sin(x * 0.024) +
+      sin(z * 0.028) +
+      0.45 * sin(x * 0.056 - z * 0.037) +
+      0.1 * cos(x * 0.16 + z * 0.123);
+  let h = min(shore * 0.32, 11 + mountain * (51 + fold * 13) + fold * 3);
+  let river = abs(x - 37 - 52 * sin(z * 0.009) - 24 * sin(z * 0.016));
+  if (x > -65) h = min(h, (river - 9) * 0.63);
+  if (x > 450 && x < 950 && z > 30 && z < 510)
+    h = min(h, (hypot(x - 714, z - 264) - 106 + 13 * sin(z * 0.043)) * 0.34);
+  return max(-7, h);
+}
+for (let a of camps.slice(8)) a.h = max(wild(a.x, a.z), a.id === 8 ? 23 : 4);
+function height(x, z) {
+  let edge = max(abs(x) - 144, abs(z) - 96);
+  if (edge <= 0) return heart(x, z);
+  let h = wild(x, z);
+  for (let a of camps.slice(8)) {
+    if (abs(x - a.x) > 50 || abs(z - a.z) > 50) continue;
+    h = T.MathUtils.lerp(
+      h,
+      a.h,
+      clamp((50 - hypot(x - a.x, z - a.z)) / 23, 0, 1),
+    );
+  }
+  return edge < 80 ? T.MathUtils.lerp(heart(x, z), h, edge / 80) : h;
+}
+const chunks = new Map(),
+  roadsides = [],
+  trunk = new T.CylinderGeometry(0.28, 0.47, 1, 7),
+  bark = new T.MeshStandardMaterial({ color: 0x503725 });
+let ground,
+  sector = "";
+function regionTile(i, j) {
+  let x = i * 96 - 48,
+    z = j * 96 + 48,
+    key = i + "," + j,
+    root = group(),
+    rocks = [],
+    n = 32,
+    geo = new T.PlaneGeometry(96, 96, n, n).rotateX(-PI / 2),
+    pos = geo.attributes.position,
+    uv = geo.attributes.uv,
+    c = [];
+  let random = (i * 7489 + j * 7517 + 881729) >>> 0,
+    rand = () =>
+      (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let k = 0; k < pos.count; k++) {
+    let X = x + pos.getX(k),
+      Z = z + pos.getZ(k),
+      h = height(X, Z);
+    pos.setY(k, h);
+    uv.setXY(k, X / 288, -Z / 196);
+    c.push(
+      h > 0.3 ? clamp((6.8 - trailDist(X, Z)) * 0.45, 0, 1) : 0,
+      0.75 + rand() * 0.29,
+      clamp(1 - h * 0.44, 0, 1),
+    );
+  }
+  geo.setAttribute("color", new T.Float32BufferAttribute(c, 3));
+  geo.computeVertexNormals();
+  ground ??= groundMat();
+  mesh(root, geo, ground, x, 0, z).castShadow = false;
+  let sets = [[], [], []];
+  function instance(slot, x, y, z, w, h, ang) {
+    let o = new T.Object3D();
+    o.position.set(x, y, z);
+    o.scale.set(w, h, w);
+    o.rotation.y = ang;
+    o.updateMatrix();
+    sets[slot].push(o.matrix);
+  }
+  let near = camps
+    .slice(8)
+    .filter((a) => abs(a.x - x) < 82 && abs(a.z - z) < 82);
+  for (let k = 0; k < 365; k++) {
+    let X = x + rand() * 96 - 48,
+      Z = z + rand() * 96 - 48,
+      Y = height(X, Z);
+    if (
+      Y < 1 ||
+      trailDist(X, Z) < 3 ||
+      near.some((a) => hypot(a.x - X, a.z - Z) < 25)
+    )
+      continue;
+    let dense = 0.5 + 0.33 * sin(X * 0.023) + 0.32 * cos(Z * 0.039);
+    if (k < 70 && rand() < dense) {
+      let h = 5 + rand() * 9;
+      instance(0, X, Y + h * 0.44, Z, 1, h * 1.18, 0);
+      for (let m = 0; m < 3; m++) instance(1, X, Y + h, Z, 7, 7.5, m * 1.047);
+      rocks.push({ x: X, z: Z, r: 0.39, h: Y + h });
+    } else if (k > 70)
+      instance(2, X, Y - 0.14, Z, 1 + rand(), 0.5 + rand(), rand() * 3.14);
+  }
+  sets.forEach((matrices, k) => {
+    if (!matrices.length) return;
+    let template = tiles.find((v) => v.i === (k === 1 ? 1 : 3)).inst;
+    let o = new T.InstancedMesh(
+      k ? template.geometry : trunk,
+      k ? template.material : bark,
+      matrices.length,
+    );
+    matrices.forEach((m, l) => o.setMatrixAt(l, m));
+    o.castShadow = k < 2;
+    root.add(o);
+  });
+  for (let a of camps.slice(8))
+    if (a.x >= x - 48 && a.x < x + 48 && a.z >= z - 48 && a.z < z + 48) {
+      let y = a.h;
+      for (let l = 0; l < 10; l++) {
+        let u = (l * PI) / 5,
+          X = a.x + 17 * sin(u),
+          Z = a.z + 17 * cos(u);
+        if (trailDist(X, Z) < 4) continue;
+        if ([8, 11, 13, 20].includes(a.id)) {
+          for (let v = 0; v < 6; v++)
+            box(
+              root,
+              0xb99368,
+              X,
+              y + v * 1.55,
+              Z,
+              6 - v * 0.61,
+              1.75,
+              6 - v * 0.61,
+            );
+          for (let s of [-1, 1])
+            pole(root, 0x966747, X + s * 2.7, y + 3, Z, 1.21, 7, 1.21);
+        } else {
+          box(root, cream, X, y + 1, Z, 5, 3.8, 4);
+          box(root, brown, X, y + 1, Z + 2.06, 1.23, 2.3, 0.2);
+          for (let v = 0; v < 8; v++)
+            box(
+              root,
+              0x713627,
+              X,
+              y + 3 + v * 0.24,
+              Z,
+              6.6 - v * 0.66,
+              0.26,
+              6 - v * 0.61,
+            );
+        }
+        rocks.push({ x: X, z: Z, r: 3.85, h: y + 10 });
+      }
+      // Stepped octagonal stone compass-altar with glowing flame beacon & fluttering camp banner
+      for (let l = 0; l < 3; l++) box(root, 0xb99368, a.x, y + 0.18 + l * 0.34, a.z, 2.8 - l * 0.65, 0.34, 2.8 - l * 0.65);
+      mesh(root, new T.TorusGeometry(0.55, 0.055, 8, 24), gold, a.x, y + 1.85, a.z);
+      pole(root, brown, a.x + 2.8, y + 2.5, a.z + 2.2, 0.12, 5.2, 0.12);
+      box(root, a.id >= 18 ? 0x1d6870 : 0x9c281c, a.x + 3.45, y + 4.35, a.z + 2.2, 1.35, 0.9, 0.08);
+      if (a.id >= 18) for (let j = 0; j < 10; j++) box(root, brown, a.x + 14 + j * 1.1, 0.45, a.z, 0.95, 0.14, 2.8);
+      if (!villageLamps.some(vl => dist(vl, a) < 3)) villageLamps.push({ x: a.x, y: y + 2.2, z: a.z });
+      if ([9, 14, 17].includes(a.id))
+        for (let l = 0; l < 14; l++)
+          box(
+            root,
+            0x90953b,
+            a.x - 12 + l * 1.7,
+            y + 0.1,
+            a.z + 8,
+            1.21,
+            0.36,
+            7,
+          );
+    }
+  chunks.set(key, { root, geo, rocks });
+}
+function stream() {
+  let u = Math.floor(p.x / 96) + 1,
+    v = Math.floor(p.z / 96),
+    key = u + "," + v;
+  if (key === sector) return;
+  sector = key;
+  let needed = new Set();
+  for (let i = u - 2; i <= u + 2; i++)
+    for (let j = v - 2; j <= v + 2; j++) {
+      if (i >= -1 && i <= 1 && j >= -1 && j <= 0) continue;
+      let id = i + "," + j;
+      needed.add(id);
+      if (!chunks.has(id)) regionTile(i, j);
+    }
+  roadsides.length = 0;
+  for (let [id, c] of chunks) {
+    if (needed.has(id)) {
+      roadsides.push(...c.rocks);
+      continue;
+    }
+    scene.remove(c.root);
+    c.geo.dispose();
+    c.root.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
+    });
+    chunks.delete(id);
+  }
+}
+let country;
+function worldChart() {
+  let c = document.createElement("canvas");
+  c.width = c.height = 800;
+  let a = c.getContext("2d");
+  for (let i = 0; i < 800; i++)
+    for (let j = 0; j < 800; j++) {
+      let x = i * 5 - 2000,
+        z = j * 5 - 2000,
+        h = height(x, z);
+      a.fillStyle =
+        h < 0
+          ? "#376369"
+          : "hsl(" +
+            (x > 800 ? 37 : 61) +
+            " 33% " +
+            clamp(
+              78 -
+                h * 0.35 +
+                4 * (height(x + 2, z + 2) - h) +
+                Math.random() * 4,
+              31,
+              85,
+            ) +
+            "%)";
+      a.fillRect(i, j, 1, 1);
+    }
+  for (let [x, z, X, Z] of lanes) {
+    a.beginPath();
+    a.moveTo(400 + x / 5, 400 + z / 5);
+    a.lineTo(400 + X / 5, 400 + Z / 5);
+    a.strokeStyle = "#a05730";
+    a.lineWidth = 2;
+    a.stroke();
+  }
+  return c;
+}
+function travel() {
+  panel("Travel by caravan", "<p>Choose a place you have visited.</p>", null);
+  for (let id of p.visited) {
+    let a = camps[id];
+    button(a.name, () => {
+      p.vault = false;
+      p.mode = "foot";
+      p.x = a.x;
+      p.z = a.z + 2;
+      time += 35;
+      pin = null;
+      save();
+      close();
+    });
+  }
+  button("Back", atlas);
+}
+
+function world() {
+  let tex = noise();
+  tex.repeat.set(34, 18);
+  let geo = new T.PlaneGeometry(288, 192, 384, 262).rotateX(-PI / 2),
+    pos = geo.attributes.position,
+    colors = [];
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i),
+      z = pos.getZ(i),
+      h = height(x, z);
+    pos.setY(i, h);
+    let d = road(x, z);
+    colors.push(
+      clamp(2.64 - d + 0.32 * sin(x * 2 + z) + R() * 0.45, 0, 1),
+      0.78 + 0.22 * R() + 0.17 * cos(z * 0.7) * sin(x),
+      clamp((-x - 30) * 0.22, 0, 1),
+    );
+  }
+  geo.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  mesh(scene, geo, groundMat(), 0, 0, 0).castShadow = false;
+  water = mesh(
+    scene,
+    new T.PlaneGeometry(4600, 4600).rotateX(-PI / 2),
+    new T.ShaderMaterial({
+      uniforms: {
+        skyTex: { value: horizon },
+        t: { value: 0 },
+        light: { value: 1 },
+      },
+      vertexShader:
+        "varying vec3 v; void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+      fragmentShader: `varying vec3 v; uniform sampler2D skyTex;uniform float t,light; void main(){vec3 d=normalize(cameraPosition-v);float a=sin(v.x*3.1+t+cos(v.z*2.6-t)+2.*sin(v.x*.8+v.z*.6))+sin(v.z*9.+t+sin(v.x*4.+v.z*.9)+cos(v.z*2.8-v.x*1.64));float b=pow(1.-abs(d.y),4.); vec3 c=mix(vec3(.025,.29,.29),texture2D(skyTex,vec2(.5+atan(-d.z,d.x)*.44,.4+d.y*.63+a*.018)).rgb,b*.91+.08)+.016*a+pow(max(0.,a*.5),9.)*.16;gl_FragColor=vec4(c*light,1.);}`,
+    }),
+    0,
+    0,
+    0,
+  );
+  water.castShadow = false;
+  let fixed = group(),
+    stone = 0xb99368;
+  for (let i = 0; i < 14; i++) {
+    let o = group();
+    birds.push(o);
+    for (let s of [-1, 1]) ball(o, hair, s * 0.39, 0, 0, 0.88, 0.054, 0.22);
+    ball(o, hair, 0, 0, 0, 0.16, 0.16, 0.6);
+  }
+  for (let i = 0; i < 4; i++) {
+    let o = group();
+    deer.push(o);
+    ball(o, 0xa3612d, 0, 0.77, 0, 0.4, 0.47, 1.02);
+    ball(o, 0xb57640, 0, 1, 0.39, 0.26, 0.69, 0.29).rotation.x = 0.4;
+    ball(o, brown, 0, 1.29, 0.58, 0.23, 0.26, 0.42);
+    for (let s of [-1, 1]) {
+      ball(o, brown, s * 0.13, 1.44, 0.52, 0.11, 0.26, 0.087).rotation.z =
+        -s * 0.58;
+      o.hooves ??= [];
+      for (let r of [-1, 1]) {
+        let hip = group(o, 0.12 * r, 0.7, 0.32 * s);
+        o.hooves.push(hip);
+        form(hip, brown, [
+          [0, 0.027, 0.035],
+          [0.32, 0.024, 0.032],
+          [0.38, 0.04, 0.044],
+          [0.63, 0.068, 0.092],
+          [0.8, 0.07, 0.1],
+        ]).position.y = -0.7;
+      }
+      for (let k = 0; k < 7; k++)
+        ball(
+          o,
+          cream,
+          s * 0.181,
+          0.83 + 0.03 * sin(k),
+          0.27 - 0.085 * k,
+          0.03,
+          0.036,
+          0.038,
+        );
+      ball(o, hair, 0.093 * s, 1.33, 0.62, 0.026, 0.03, 0.034);
+    }
+  }
+  for (let i = 0; i < 36; i++)
+    foam.push(ball(scene, 0xcaf5ec, 0, 0, 0, 0.17, 0.45, 0.14));
+  for (let s of [-1, 1]) {
+
+    block(-69 + s * 2.34, 6, 1.26, 4);
+  }
+  box(fixed,stone,-69,4.21,6,6.45,.53,4); for(let s of [-1,1])box(fixed,stone,-69+s*2.34,2.55,6,1.45,3.4,2.9);
+  for (let i = 0; i < 58; i++) {
+    let x = -31 + Math.sin(i * 27) * 6,
+      z = (i % 2 ? 1 : -1) * (14 + abs(sin(i)) * 20);
+    rock(fixed, 0x8b7556, x, 1, z, 1.8, 1.5, 2);
+  }
+
+  function block(x, z, r, h = 6) {
+    obstacles.push({ x, z, r, h: height(x, z) + h });
+  }
+  for (let j = 0; j < 27; j++)
+    box(fixed, brown, 30.5 + j * 0.5, 4.77, 0, 0.476, 0.36, 4.9);
+  for (let s of [-1, 1]) {
+    box(fixed, brown, 37, 5.76, 2.36 * s, 13, 0.12, 0.15);
+    for (let x = 31; x < 44; x += 2) {
+      pole(fixed, brown, x, 2.6, 2.36 * s, 0.25, 6.9, 0.25);
+      block(x, 2.36 * s, 0.22);
+    }
+  }
+  for (let x of [-29, -20, -11, 57, 65, 74])
+    for (let s of [-1, 1]) {
+      let z = s * (8 + R() * 3),
+        y = height(x, z);
+      if (x === 65 && s === -1) continue;
+      block(x, z, 3.45);
+      villages.push({ x, z });
+      Object.assign(obstacles.at(-1), { rx: 2.85, rz: 3.99 });
+      box(fixed, x > 40 ? stone : cream, x, y + 1, z, 5.3, 3, 4.4);
+      mesh(
+        fixed,
+        new T.CylinderGeometry(0.65, 4.6, 2.2, 4).rotateY(PI / 4),
+        0x914331,
+        x,
+        y + 3.56,
+        z,
+        1,
+        1,
+        0.93,
+      );
+      for (let j = 0; j < 11; j++) {
+        let w = 6.55 - j * 0.51;
+        box(fixed, 0x713627, x, y + 2.47 + j * 0.2, z, w, 0.08, w * 0.93);
+      }
+      // Stone plinth base for grounded architectural realism
+      box(fixed, stone, x, y - 0.1, z, 5.65, 0.72, 4.75);
+      for (let k = -1; k <= 1; k++) {
+        box(fixed, 0x3b2214, x + k * 1.68, y + 1, z - s * 2.22, k ? 1.06 : 1.18, k ? 1.06 : 2.3, 0.14);
+        if (k) {
+          const wMat = new T.MeshStandardMaterial({ color: 0x3b2616, emissive: 0xffa642, emissiveIntensity: 0, roughness: 0.35 });
+          const wp = new T.Mesh(new T.PlaneGeometry(0.76, 0.76), wMat);
+          wp.position.set(x + k * 1.68, y + 1.02, z - s * 2.3);
+          if (s > 0) wp.rotation.y = PI;
+          scene.add(wp); houseWindows.push(wMat);
+        }
+      }
+      box(
+        fixed,
+        s === 1 ? red : 0xc58c32,
+        x,
+        y + 2.2,
+        z - s * 3,
+        5.5,
+        0.11,
+        2,
+      ).rotation.x = -s * 0.21;
+      for(let k=-5;k<=5;k++){
+        box(fixed,k%2?0xb98536:0x963528,x+k*.48,y+2.165,z-s*3,.39,.14,2.03).rotation.x=-s*.21
+        box(fixed,0xb99368,x+k*.48,y+1.88,z-s*4,.37,.21,.055)
+      }
+      for(let k of [-1,1])for(let j=-2;j<=2;j++)box(fixed,0x945934,x+k*1.68+j*.18,y+1,z-s*2.3,.051,1.08,.09)
+      for (let k of [-2, 2]) {
+        pole(fixed, brown, x + k, y + 1, z - s * 3.85, 0.13, 2, 0.13);
+      }
+    }
+  for (let [x, z, w] of [
+    [96, 0, 1.5],
+    [85, -12, 0.82],
+    [85, 12, 0.82],
+    [62, 17, 0.55],
+    [15, 22, 0.46],
+  ]) {
+    let y = height(x, z),
+      a = group(fixed, x, y, z);
+    a.scale.setScalar(w);
+    block(x, z, 6 * w, 28);
+    Object.assign(obstacles.at(-1), { rx: 5.36 * w, rz: 6.1 * w });
+    for (let j = 0; j < 10; j++) {
+      let r = 6 - j * 0.41,
+        h = j * 1.68;
+      for (let side of [-1, 1])
+        for (let n = -2; n <= 2; n++) {
+          let u = n * r * 0.265;
+          box(a, 0xd4af7a, u, h + 0.65, side * r, r * 0.19, 1.2, 0.4);
+          ball(a, stone, u, h + 1.12, side * (r + 0.19), r * 0.16, 0.62, 0.42);
+        }
+      box(a, stone, 0, h + 0.68, 0, r * 1.4, 1.65, r * 2);
+      box(a, 0x966747, 0, h + 1.44, 0, r * 1.52, 0.33, r * 2.14);
+      for (let k = -3; k <= 3; k++) {
+        let u = k * r * 0.28;
+        box(a, 0xd4af7a, -r * 0.72, h + 0.67, u, 0.45, 1.32, r * 0.2);
+        box(a, 0x72533a, -r * 0.764, h + 0.69, u, 0.16, 0.97, r * 0.144);
+        ball(a, stone, -r * 0.79, h + 0.74, u, 0.48, 0.89, r * 0.117);
+        ball(a, 0xd4af7a, -r * 0.79, h + 1.18, u, 0.53, 0.49, r * 0.204);
+      }
+    }
+    for (let k = -2; k <= 2; k++)
+      ball(a, gold, 0, 17.2, k * 0.9, 0.5, 1.21, 0.5);
+    const isMainTemple = x === 96 && z === 0;
+    if (isMainTemple) {
+      // Dark stone-framed doorway jambs & lintel (carved arch opening into golden garbhagriha sanctum!)
+      for (let s of [-1, 1]) {
+        box(a, 0x97653b, -4.91, 2, 1.67 * s, 0.65, 4.7, 0.48);
+        box(a, gold, -5.26, 2, 1.67 * s, 0.06, 4.7, 0.056);
+      }
+      for (let j = 0; j < 4; j++)
+        box(a, 0x966747, -4.87, 4.07 + j * 0.185, 0, 0.92, 0.194, 4.7 - j * 0.24);
+
+      // Build live hinged double brass-studded teak doors + radiant golden sacred sanctum inside!
+      const gRoot = group(scene, x, y, z); gRoot.scale.setScalar(w);
+      const sanctumWall = new T.MeshStandardMaterial({ color: 0x3b2416, map: granite, roughness: 0.85, side: T.DoubleSide });
+      const brassGold = new T.MeshStandardMaterial({ color: 0xf0be54, metalness: 0.88, roughness: 0.22, emissive: 0x4e2d06, emissiveIntensity: 0.45 });
+      const brightGold = new T.MeshStandardMaterial({ color: 0xffe084, metalness: 0.9, roughness: 0.18, emissive: 0xc97b12, emissiveIntensity: 0.65 });
+      const marigold = new T.MeshStandardMaterial({ color: 0xff8b1f, roughness: 0.9 });
+      const saffronSilk = new T.MeshStandardMaterial({ color: 0xd94816, roughness: 0.82 });
+      const doorWood = new T.MeshStandardMaterial({ color: 0x4f2814, roughness: 0.72 });
+      // Deep dark sanctum backdrop lining the gopuram niche (frames the radiant golden murti dramatically!)
+      box(gRoot, sanctumWall, -4.32, 1.95, 0, 0.18, 3.9, 3.1);
+      for (let s of [-1, 1]) box(gRoot, sanctumWall, -4.82, 1.95, s * 1.5, 1.1, 3.9, 0.2);
+      box(gRoot, sanctumWall, -4.82, 3.85, 0, 1.1, 0.2, 3.1);
+      // Warm glowing marigold garland arch across top threshold
+      for (let k = -6; k <= 6; k++) {
+        ball(gRoot, k % 2 ? marigold : 0xffcc2a, -5.28, 3.68 - 0.12 * cos(k * 0.25), k * 0.22, 0.22, 0.22, 0.22);
+      }
+      // Carved stepped lotus pedestal (Padmasana) cleanly visible in front of sanctum backdrop!
+      box(gRoot, 0xc7a372, -4.72, 0.25, 0, 0.92, 0.5, 1.65);
+      pole(gRoot, brassGold, -4.72, 0.62, 0, 1.12, 0.26, 1.12);
+      for (let k = 0; k < 12; k++) {
+        const ang = (k / 12) * PI * 2;
+        ball(gRoot, saffronSilk, -4.72 + cos(ang) * 0.5, 0.78, sin(ang) * 0.5, 0.22, 0.12, 0.34).rotation.y = -ang;
+      }
+      // Respectful sculpted gilded brass deity murti seated calmly in padmasana meditation beneath a glowing Prabhavali halo arch!
+      const murti = group(gRoot, -4.72, 0.88, 0);
+      murti.rotation.y = -PI / 2; // Facing west toward arriving devotee
+      // Crossed meditation legs / dhoti base
+      ball(murti, saffronSilk, 0, 0.2, 0, 0.78, 0.36, 0.52);
+      // Graceful upright torso + shoulders + saffron angavastram sash
+      form(murti, brightGold, [[0.24, 0.26, 0.18], [0.55, 0.2, 0.15], [0.88, 0.29, 0.18], [1.0, 0.12, 0.1]]);
+      tube(murti, saffronSilk, 0.055, [[-0.26, 0.9, 0.08], [0, 0.62, 0.19], [0.22, 0.32, 0.14]]);
+      // Serene head, elongated ears, sacred tilak & ornate golden Kirita Mukuta crown
+      ball(murti, brightGold, 0, 1.24, 0, 0.31, 0.38, 0.31);
+      box(murti, 0xffefbd, 0, 1.3, 0.155, 0.035, 0.11, 0.02);
+      for (let j = 0; j < 4; j++) pole(murti, brassGold, 0, 1.48 + j * 0.12, 0, 0.27 - j * 0.052, 0.12, 0.27 - j * 0.052);
+      ball(murti, new T.MeshBasicMaterial({ color: 0xffeaa0 }), 0, 1.98, 0, 0.1, 0.14, 0.1);
+      // Serene arms in blessing (abhaya mudra) & meditation pose
+      tube(murti, brightGold, 0.06, [[-0.26, 0.86, 0], [-0.36, 0.58, 0.12], [-0.22, 0.5, 0.26]]);
+      tube(murti, brightGold, 0.06, [[0.26, 0.86, 0], [0.36, 0.6, 0.12], [0.24, 0.72, 0.24]]);
+      // Radiant sunburst Prabhavali sacred arch halo behind the murti
+      const halo = mesh(murti, new T.TorusGeometry(0.95, 0.065, 10, 40, PI * 1.15), brightGold, 0, 1.12, -0.18);
+      halo.rotation.z = -0.24;
+      for (let k = 0; k <= 10; k++) {
+        const ang = -0.18 + (k / 10) * (PI + 0.36);
+        mesh(murti, new T.ConeGeometry(0.055, 0.24, 6), brightGold, cos(ang) * 1.07, 1.12 + sin(ang) * 1.07, -0.18).rotation.z = ang - PI / 2;
+      }
+      // Twin tall flickering brass Aarti/Deepam oil lamp stands flanking the deity
+      for (let sd of [-1, 1]) {
+        pole(gRoot, brassGold, -5.05, 0.55, sd * 1.05, 0.1, 1.1, 0.1);
+        pole(gRoot, brassGold, -5.05, 0.06, sd * 1.05, 0.36, 0.12, 0.36);
+        pole(gRoot, brassGold, -5.05, 1.12, sd * 1.05, 0.28, 0.08, 0.28);
+        ball(gRoot, new T.MeshBasicMaterial({ color: 0xffd268 }), -5.05, 1.24, sd * 1.05, 0.12, 0.2, 0.12);
+      }
+      // Hinged carved bronze-studded teak double doors that swing WIDE OPEN on approach!
+      const makeLeaf = (sd) => {
+        const piv = group(gRoot, -5.3, 0, sd * 1.48);
+        const leaf = box(piv, doorWood, 0, 1.82, -sd * 0.74, 0.16, 3.6, 1.48);
+        for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++)
+          ball(piv, brassGold, -0.09, 0.5 + r * 0.65, -sd * (0.28 + c * 0.44), 0.09, 0.11, 0.11);
+        mesh(piv, new T.TorusGeometry(0.2, 0.032, 8, 18), brassGold, -0.11, 1.75, -sd * 1.22).rotation.y = PI / 2;
+        leaf.castShadow = true; return piv;
+      };
+      templeGate = { left: makeLeaf(-1), right: makeLeaf(1), open: 0, belled: false, x: 88.6, z: 0 };
+      // Warm golden sanctum PointLight + volumetric light beam pouring out onto the road when open!
+      templeLight = new T.PointLight(0xffb84a, 0, 28, 1.4);
+      templeLight.position.set(x - 4.8 * w, y + 3.2, z); scene.add(templeLight);
+      const bm = new T.MeshBasicMaterial({ color: 0xffcf6e, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending });
+      sanctumBeam = new T.Mesh(new T.ConeGeometry(4.6, 12, 24, 1, true), bm);
+      sanctumBeam.position.set(x - 9.2, y + 2.8, z); sanctumBeam.rotation.z = -PI / 2; scene.add(sanctumBeam);
+    } else {
+      box(a, hair, -4.6, 1.74, 0, 0.4, 3.6, 3.2);
+      for (let s of [-1, 1]) {
+        box(a, 0x97653b, -4.91, 2, 1.67 * s, 0.65, 4.7, 0.48);
+        box(a, gold, -5.26, 2, 1.67 * s, 0.06, 4.7, 0.056);
+        for (let j = 0; j < 4; j++) {
+          box(a, 0x966747, -4.87, 4.07 + j * 0.185, 0, 0.92, 0.194, 4.7 - j * 0.24);
+          for (let k = 0; k < 5; k++) ball(a, gold, -4.84, 0.6 + j * 0.95, s * (0.21 + k * 0.29), 0.16, 0.14, 0.13);
+        }
+      }
+      mesh(a, new T.TorusGeometry(0.49, 0.064, 8, 28), gold, -4.96, 2.02, 0).rotation.y = PI / 2;
+    }
+  }
+  for (let s of [-1, 1])
+    for (let x = 70; x < 94; x += 4) {
+      let z = s * 4.7;
+      block(x, z, 0.85);
+      box(fixed, stone, x, 4, z, 1, 5, 1);
+      for (let y of [2, 2.6, 5.9, 6.5])
+        box(fixed, stone, x, y, z, 1.5, 0.32, 1.5);
+      box(fixed, stone, x, 7, z, 4.1, 0.73, 1.6);
+      // Crimson & gold fluttering temple banners hanging on courtyard pillars (from reference!)
+      if (x === 70 || x === 78 || x === 86) {
+        const bMat = new T.MeshStandardMaterial({ color: 0x8d1f18, map: getWeave(), roughness: 0.88, side: T.DoubleSide });
+        box(scene, bMat, x, 4.9, z - s * 0.62, 0.62, 1.9, 0.04);
+        box(scene, gold, x, 5.82, z - s * 0.64, 0.7, 0.12, 0.06);
+        box(scene, gold, x, 4.0, z - s * 0.64, 0.62, 0.1, 0.06);
+      }
+    }
+  // Wooden spoked ox-cart / wagon parked by left temple veranda + rustic fences + clay pots (from reference!)
+  const wWood = new T.MeshStandardMaterial({ color: 0x4e301a, roughness: 0.86 });
+  const cPot = new T.MeshStandardMaterial({ color: 0x9b5530, roughness: 0.78 });
+  const cartY = height(58.5, -4.9), cg = group(scene, 58.5, cartY, -4.9); cg.rotation.y = 0.38;
+  box(cg, wWood, 0, 0.88, 0, 2.6, 0.14, 1.45);
+  for (let sd of [-1, 1]) {
+    box(cg, wWood, 0, 1.24, sd * 0.68, 2.6, 0.62, 0.08);
+    const wh = group(cg, 0, 0.65, sd * 0.84);
+    mesh(wh, new T.TorusGeometry(0.62, 0.065, 8, 24), wWood, 0, 0, 0);
+    for (let k = 0; k < 8; k++) pole(wh, wWood, 0, 0, 0, 0.055, 1.24, 0.055).rotation.z = (k * PI) / 8;
+  }
+  block(58.5, -4.9, 1.4, 1.5);
+  // Rustic wooden split-rail fences along temple avenue houses
+  for (let [fx, fz] of [[57.5, -4.6], [62.5, -4.6], [62.5, 4.6]]) {
+    let fy = height(fx, fz);
+    for (let k = 0; k < 3; k++) pole(scene, wWood, fx + k * 1.4, fy + 0.52, fz, 0.11, 1.05, 0.11);
+    box(scene, wWood, fx + 1.4, fy + 0.72, fz, 3.0, 0.09, 0.08);
+    box(scene, wWood, fx + 1.4, fy + 0.36, fz, 3.0, 0.09, 0.08);
+  }
+  // Terracotta amphora clusters beside houses
+  for (let [px, pz] of [[54.5, 5.2], [69.5, 5.3], [73.5, -5.4], [-22.5, -4.5]]) {
+    let py = height(px, pz);
+    ball(scene, cPot, px, py + 0.36, pz, 0.5, 0.64, 0.5);
+    pole(scene, cPot, px, py + 0.72, pz, 0.22, 0.24, 0.22);
+    ball(scene, cPot, px + 0.45, py + 0.22, pz + 0.22, 0.32, 0.42, 0.32);
+  }
+  // Volumetric golden-hour god-ray light shafts streaming diagonally across temple courtyard & forest
+  const grTexC = document.createElement("canvas"); grTexC.width = 128; grTexC.height = 256;
+  const gra = grTexC.getContext("2d"), grg = gra.createLinearGradient(0, 0, 0, 256);
+  grg.addColorStop(0, "rgba(255,214,132,0.52)"); grg.addColorStop(0.55, "rgba(255,198,108,0.18)"); grg.addColorStop(1, "rgba(255,190,90,0)");
+  gra.fillStyle = grg; gra.fillRect(0, 0, 128, 256);
+  const grMask = gra.createLinearGradient(0, 0, 128, 0);
+  grMask.addColorStop(0, "rgba(0,0,0,0)"); grMask.addColorStop(0.5, "rgba(0,0,0,1)"); grMask.addColorStop(1, "rgba(0,0,0,0)");
+  gra.globalCompositeOperation = "destination-in"; gra.fillStyle = grMask; gra.fillRect(0, 0, 128, 256);
+  const grTex = new T.CanvasTexture(grTexC);
+  for (let [rx, rz, rw, rh] of [[56, -7, 8, 24], [64, -8, 10, 26], [74, -6, 9, 24], [12, -8, 9, 24], [-28, -5, 8, 22]]) {
+    const gm = new T.MeshBasicMaterial({ map: grTex, transparent: true, opacity: 0.09, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending });
+    const ray = new T.Mesh(new T.PlaneGeometry(rw, rh), gm);
+    ray.position.set(rx, height(rx, rz) + rh * 0.36, rz);
+    ray.rotation.set(0.18, 0.35, -0.58);
+    scene.add(ray); godRays.push(ray);
+  }
+
+  for (let i = 0; i < 5; i++) {
+    let o = ship();
+    o.position.set(-54 - i * 6, 0, (i % 2 ? 1 : -1) * (16 + R() * 17));
+    o.rotation.y = i;
+    o.scale.setScalar(1.7);
+  }
+  for (let i = 0; i < 45; i++) {
+    let x = 23 + R() * 17,
+      z = -24 - R() * 12;
+    rock(fixed, 0x59604a, x, 7, z, 8, 10 + R() * 16, 9);
+    block(x, z, 3, 14);
+  }
+  for (let i = 0; i < 19; i++) {
+    let fall = mesh(
+      scene,
+      new T.PlaneGeometry(0.77, 13 + sin(i)),
+      new T.ShaderMaterial({
+        transparent: true,
+        side: T.DoubleSide,
+        uniforms: { t: water.material.uniforms.t },
+        vertexShader:
+          "varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+        fragmentShader:
+          "uniform float t;varying vec2 v;void main(){float a=.75+.17*sin(v.x*37.+sin(t+v.y*13.))+.09*sin(v.y*58.+t*26.+v.x*17.);gl_FragColor=vec4(a*.86,a*.97,a,.66*smoothstep(.0,.25,v.x)*smoothstep(.0,.25,1.-v.x));}",
+      }),
+      34 + i * 0.285,
+      6,
+      -19 + R(),
+    );
+    fall.castShadow = false;
+  }
+  expand(fixed, block);
+  scatter(fixed, block);
+  targets.forEach(({ x, z }, i) => {
+    let y = height(x, z);
+    if (i % 2) {
+      for (let j = 0; j < 5; j++)
+        pole(
+          fixed,
+          j % 2 ? gold : stone,
+          x,
+          y + 0.16 + j * 0.28,
+          z,
+          2.18 - j * 0.31,
+          0.3,
+          2.18 - j * 0.31,
+        );
+      let ring = mesh(
+        fixed,
+        new T.TorusGeometry(0.63, 0.07, 10, 32),
+        gold,
+        x,
+        y + 2,
+        z,
+      );
+      ring.rotation.y = PI / 2;
+      ball(fixed, gold, x, y + 2, z, 0.35, 0.35, 0.35);
+      block(x, z, 0.88);
+    } else {
+      let a = person([0xe88621, 0x717429, 0x7b2943][i / 2]);
+      a.position.set(x, y, z);
+      a.rotation.y = i ? -PI / 2 : PI / 2;
+      actors.push(a);
+      block(x, z, 0.38, 1.9);
+    }
+  });
+  for (let a of relics)
+    items.push(
+      mesh(
+        scene,
+        new T.OctahedronGeometry(0.36),
+        new T.MeshStandardMaterial({ color: gold, emissive: 0xaa6611 }),
+        a.x,
+        height(a.x, a.z) + 1,
+        a.z,
+      ),
+    );
+  fixed.updateMatrixWorld();
+  let batches = {};
+  fixed.traverse((o) => {
+    if (o.isMesh) {
+      let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.applyMatrix4(o.matrixWorld);
+      (batches[o.material.uuid] ??= { mat: o.material, parts: [] }).parts.push(
+        g,
+      );
+    }
+  });
+  scene.remove(fixed);
+  let stoneTex = noise();
+  stoneTex.repeat.set(2, 2);
+  const isCol = (list) => list.some(c => mats[c] === mat);
+  Object.values(batches).forEach(({ mat, parts }) => {
+    const geom = mergeGeometries(parts);
+    // Compute crisp triplanar-like box UVs scaled in world meters so tiled roofs/sandstone/plaster/wood never stretch!
+    const pos = geom.attributes.position, nor = geom.attributes.normal, uv = geom.attributes.uv;
+    if (pos && nor && uv) {
+      for (let i = 0; i < pos.count; i++) {
+        let px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+        let nx = abs(nor.getX(i)), ny = abs(nor.getY(i)), nz = abs(nor.getZ(i));
+        if (ny > nx && ny > nz) uv.setXY(i, px * 0.28, pz * 0.28);
+        else if (nx > nz) uv.setXY(i, pz * 0.28, py * 0.28);
+        else uv.setXY(i, px * 0.28, py * 0.28);
+      }
+      uv.needsUpdate = true;
+    }
+    if (mat === mats[0x914331] || mat === mats[0x713627] || mat === mats[0x963528] || mat === mats[0x913a21]) {
+      Object.assign(mat, archTex.roof); mat.color.setHex(0xdca082); mat.roughness = 0.88; mat.normalScale.set(1.15, 1.15);
+    } else if (mat === mats[cream] || mat === mats[0xf1d5a0]) {
+      Object.assign(mat, archTex.plaster); mat.color.setHex(0xf2e6cf); mat.roughness = 0.92; mat.normalScale.set(0.95, 0.95);
+    } else if (mat === mats[stone] || mat === mats[0x966747] || mat === mats[0xd4af7a] || mat === mats[0xb99368] || mat === mats[0x72533a]) {
+      Object.assign(mat, archTex.stone); mat.color.setHex(mat === mats[0xd4af7a] ? 0xe0be90 : mat === mats[0x72533a] ? 0x9b7e62 : 0xcfb08a); mat.roughness = 0.9; mat.normalScale.set(1.25, 1.25);
+    } else if (mat === mats[brown] || mat === mats[0x623b20] || mat === mats[0x4b2c17] || mat === mats[0x5c371d] || mat === mats[0x3b2212] || mat === mats[0x7a5730]) {
+      Object.assign(mat, archTex.wood); mat.color.setHex(0xb88b68); mat.roughness = 0.84; mat.normalScale.set(1.1, 1.1);
+    } else {
+      mat.map = stoneTex;
+    }
+    mat.needsUpdate = true;
+    mesh(scene, geom, mat, 0, 0, 0);
+  });
+  hero = person(0x187079);
+  // Sleek grounded protagonist silhouette matching reference images: crimson scabbard + quiver + shoulder baldric (no stiff flat cape!)
+  hero.cape.visible = false;
+  const scabMat = new T.MeshStandardMaterial({ color: 0x8d2118, map: getWeave(), roughness: 0.68 });
+  const scabbard = group(hero.body, 0.14, 0.16, -0.21);
+  scabbard.rotation.set(0.18, 0, -0.62);
+  pole(scabbard, scabMat, 0, 0, 0, 0.056, 0.92, 0.036);
+  pole(scabbard, gold, 0, 0.44, 0, 0.064, 0.06, 0.044);
+  pole(scabbard, gold, 0, -0.45, 0, 0.046, 0.07, 0.032);
+  hero.scabbardMat = scabMat;
+  // Diagonal leather baldric strap across chest & back
+  tube(hero.body, new T.MeshStandardMaterial({ color: 0x3b2112, roughness: 0.55 }), 0.018, [[-0.17, 0.52, -0.04], [-0.02, 0.34, 0.16], [0.17, 0.14, 0.04], [0.06, 0.08, -0.18]]);
+  let quiver = group(hero.body, -0.082, 0.36, -0.239);
+  quiver.rotation.z = 0.33;
+  pole(quiver, brown, 0, 0, 0, 0.122, 0.52, 0.122);
+  for (let h of [-0.24, -0.21, 0.22, 0.26])
+    pole(quiver, gold, 0, h, 0, 0.127, 0.016, 0.127);
+  for (let j = 0; j < 5; j++) {
+    let a = group(quiver, (j - 2) * 0.018, 0.27, 0);
+    a.rotation.z = (2 - j) * 0.061;
+    pole(a, cream, 0, 0.094, 0, 0.01, 0.31, 0.01);
+    ball(a, 0x85401d, 0, 0.207, 0, 0.028, 0.08, 0.018);
+  }
+  boat = ship();
+  horse = mount();
+  equipment();
+  neighbors();
+  let drops = [];
+  for (let i = 0; i < 950; i++) {
+    let x = R() * 36 - 18,
+      y = R() * 22,
+      z = R() * 36 - 18;
+    drops.push(x, y, z, x + 0.22, y + 0.88, z + 0.08);
+  }
+  let g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(drops, 3));
+  rain = new T.LineSegments(
+    g,
+    new T.LineBasicMaterial({
+      color: 0xcceeff,
+      transparent: true,
+      opacity: 0.36,
+    }),
+  );
+  scene.add(rain);
+  let dome = mesh(
+    scene,
+    new T.SphereGeometry(280, 40, 24),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      uniforms: {
+        skyTex: { value: horizon },
+        light: water.material.uniforms.light,
+        t: water.material.uniforms.t,
+      },
+      vertexShader:
+        "varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+      fragmentShader: `varying vec3 v;uniform sampler2D skyTex;uniform float light,t;void main(){vec3 d=normalize(v);vec3 c=texture2D(skyTex,vec2(.5+atan(d.z,-d.x)*.44+.08*sin(t*.014)*smoothstep(.07,.45,d.y),.39+d.y*1.03)).rgb;float n=smoothstep(.12,.6,-cos(t*.01309));c*=vec3(1.06,1.0,0.92);c=mix(c,c*vec3(.22,.49,.87)+vec3(.54,.77,1.)*3.*smoothstep(.998,.999,dot(d,normalize(vec3(.78,.35,-.38)))),n);gl_FragColor=vec4(c*light,1.);}`,
+    }),
+    0,
+    0,
+    0,
+  );
+  dome.castShadow = false;
+  stars = dome; fieldwork();
+  // Create hanging brass lamp posts & pooled dynamic PointLights (closest 6 glow real-time!)
+  const lIron = new T.MeshStandardMaterial({ color: 0x2a241e, roughness: 0.55, metalness: 0.8 });
+  const lFlame = new T.MeshBasicMaterial({ color: 0xffc668 });
+  for (let lp of villageLamps) {
+    const g = group(scene, lp.x, lp.y, lp.z);
+    pole(g, lIron, 0, 0.12, 0, 0.04, 0.25, 0.04);
+    mesh(g, new T.OctahedronGeometry(0.11), lFlame, 0, -0.05, 0);
+    pole(g, lIron, 0, -0.17, 0, 0.16, 0.04, 0.16);
+    lp.flame = g.children[1];
+  }
+  for (let i = 0; i < 6; i++) {
+    const pl = new T.PointLight(0xff9f44, 0, 18, 1.8);
+    scene.add(pl); lanternPool.push(pl);
+  }
+  // Soft waterfall plunge-pool mist spray sprites
+  const mc = document.createElement("canvas"); mc.width = mc.height = 64;
+  const ma = mc.getContext("2d"), mg = ma.createRadialGradient(32, 32, 2, 32, 32, 30);
+  mg.addColorStop(0, "rgba(235,248,255,0.42)"); mg.addColorStop(1, "rgba(235,248,255,0)");
+  ma.fillStyle = mg; ma.fillRect(0, 0, 64, 64);
+  const mistMat = new T.SpriteMaterial({ map: new T.CanvasTexture(mc), transparent: true, depthWrite: false, opacity: 0.55 });
+  for (let i = 0; i < 14; i++) {
+    const sp = new T.Sprite(mistMat);
+    sp.position.set(34 + R() * 5.2, 0.9 + R() * 2.4, -18.2 + R() * 2.5);
+    sp.scale.setScalar(3.2 + R() * 3.5); scene.add(sp);
+  }
+  // Expanding ground raindrop ripple rings around player
+  const rGeo = new T.RingGeometry(0.12, 0.132, 22).rotateX(-PI / 2);
+  rainSplash = new T.InstancedMesh(rGeo, new T.MeshBasicMaterial({ color: 0x9ec8e8, transparent: true, opacity: 0.17, depthWrite: false, side: T.DoubleSide }), 64);
+  rainSplash.frustumCulled = false; rainSplash.visible = false; scene.add(rainSplash);
+  // Floating golden monsoon dust motes by day / soft glowing round bokeh fireflies at dusk & night
+  const dc = document.createElement("canvas"); dc.width = dc.height = 32;
+  const da = dc.getContext("2d"), dg = da.createRadialGradient(16, 16, 1, 16, 16, 15);
+  dg.addColorStop(0, "rgba(255,255,255,1)"); dg.addColorStop(0.35, "rgba(255,244,200,0.6)"); dg.addColorStop(1, "rgba(255,230,150,0)");
+  da.fillStyle = dg; da.fillRect(0, 0, 32, 32);
+  const dPos = new Float32Array(150 * 3);
+  for (let i = 0; i < 150; i++) { dPos[i * 3] = (R() - 0.5) * 30; dPos[i * 3 + 1] = 0.7 + R() * 5.8; dPos[i * 3 + 2] = (R() - 0.5) * 30; }
+  const dGeo = new T.BufferGeometry(); dGeo.setAttribute("position", new T.BufferAttribute(dPos, 3));
+  dustMotes = new T.Points(dGeo, new T.PointsMaterial({ map: new T.CanvasTexture(dc), color: 0xffe49c, size: 0.22, transparent: true, opacity: 0.45, depthWrite: false, blending: T.AdditiveBlending }));
+  dustMotes.frustumCulled = false; scene.add(dustMotes);
+  // Animated shoreline surf foam ribbons along Malabar coast & Tide Isle
+  const fc = document.createElement("canvas"); fc.width = 256; fc.height = 64;
+  const fa = fc.getContext("2d");
+  const fg = fa.createLinearGradient(0, 0, 0, 64);
+  fg.addColorStop(0, "rgba(255,255,255,0)"); fg.addColorStop(0.45, "rgba(235,248,246,0.52)"); fg.addColorStop(0.6, "rgba(255,255,255,0.68)"); fg.addColorStop(1, "rgba(255,255,255,0)");
+  fa.fillStyle = fg; fa.fillRect(0, 0, 256, 64);
+  for (let i = 0; i < 220; i++) { fa.fillStyle = "rgba(255,255,255,0.35)"; fa.fillRect(R() * 256, 18 + R() * 30, 8 + R() * 18, 2 + R() * 3); }
+  const fTex = new T.CanvasTexture(fc); fTex.wrapS = T.RepeatWrapping; fTex.repeat.set(14, 1);
+  const fMat = new T.MeshBasicMaterial({ map: fTex, transparent: true, opacity: 0.55, depthWrite: false, side: T.DoubleSide });
+  shoreFoam = group(scene);
+  const coastRibbon = mesh(shoreFoam, new T.PlaneGeometry(140, 2.4).rotateX(-PI / 2), fMat, -40.0, 0.04, 0);
+  coastRibbon.rotation.y = PI / 2; coastRibbon.castShadow = false; fMat.opacity = 0.28;
+  const isleRing = mesh(shoreFoam, new T.RingGeometry(9.0, 10.1, 48).rotateX(-PI / 2), new T.MeshBasicMaterial({ color: 0xe6f8f4, transparent: true, opacity: 0.24, depthWrite: false }), -69, 0.04, 0);
+  isleRing.castShadow = false;
+  // Reflective golden sunset puddles on muddy coastal & temple roads (matching reference images!)
+  const pc = document.createElement("canvas"); pc.width = pc.height = 128; const pa = pc.getContext("2d");
+  const pg2 = pa.createRadialGradient(64, 64, 6, 64, 64, 58);
+  pg2.addColorStop(0, "rgba(255,255,255,0.88)"); pg2.addColorStop(0.5, "rgba(255,255,255,0.55)");
+  pg2.addColorStop(0.8, "rgba(255,255,255,0.14)"); pg2.addColorStop(1, "rgba(255,255,255,0)");
+  pa.fillStyle = pg2; pa.fillRect(0, 0, 128, 128);
+  pa.globalCompositeOperation = "destination-in";
+  pa.beginPath();
+  for (let k = 0; k < 48; k++) {
+    const a = (k / 48) * PI * 2, r = 42 + 8 * sin(a * 5) + 5 * cos(a * 9) + 3 * sin(a * 13);
+    if (!k) pa.moveTo(64 + cos(a) * r, 64 + sin(a) * r); else pa.lineTo(64 + cos(a) * r, 64 + sin(a) * r);
+  }
+  pa.closePath(); pa.fillStyle = "#fff"; pa.fill();
+  const pudAlpha = new T.CanvasTexture(pc);
+  const pudMat = new T.MeshStandardMaterial({
+    color: 0x745c44, alphaMap: pudAlpha, roughness: 0.05, metalness: 0.9,
+    transparent: true, opacity: 0.54, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+  });
+  for (let [px, pz, pw, pd, rot] of [
+    [-29.5, 1.2, 4.2, 2.3, 0.3], [-32.8, -0.9, 3.1, 1.9, -0.4], [-25.5, 2.1, 2.8, 1.4, 0.6],
+    [49.0, 1.8, 3.8, 1.8, 0.15], [53.2, 0.4, 3.2, 1.4, -0.35], [60.8, 1.6, 2.9, 1.3, 0.4],
+  ]) {
+    const pg = new T.CircleGeometry(1, 24).rotateX(-PI / 2);
+    pg.scale(pw * 0.5, 1, pd * 0.5);
+    const pm = new T.Mesh(pg, pudMat);
+    pm.position.set(px, floor(px, pz) + 0.032, pz);
+    pm.rotation.y = rot; scene.add(pm);
+  }
+  // Soft warm portrait light for NPC dialogue close-ups
+  portraitKey = new T.PointLight(0xffdfb0, 0, 8, 1.5); scene.add(portraitKey);
+  scene.add(sun, sun.target, sky);
+  sun.castShadow = true;
+  Object.assign(sun.shadow.camera, {
+    left: -32,
+    right: 32,
+    top: 32,
+    bottom: -32,
+    near: 0.5,
+    far: 120,
+  });
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.normalBias = 0.04;
+  sun.shadow.bias = -0.00025;
+  scene.fog = new T.FogExp2(0xf4cf96, 0.012);
+  scene.background = scene.fog.color;
+}
+function resize() {
+  if (!renderer) return;
+  cam.aspect = innerWidth / innerHeight;
+  cam.updateProjectionMatrix();
+  renderer.setPixelRatio(
+    min(devicePixelRatio, [0.65, 1, 1.45, 2][quality] * resScale),
+  );
+  renderer.setSize(innerWidth, innerHeight);if(pipeline){pipeline.setPixelRatio(renderer.getPixelRatio());pipeline.setSize(innerWidth,innerHeight)}
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled=prefs.shade>0;renderer.shadowMap.type=prefs.shade===2?T.PCFShadowMap:T.PCFSoftShadowMap
+  renderer.toneMapping=prefs.grade===0?T.NoToneMapping:T.ACESFilmicToneMapping
+  renderer.domElement.style.filter=prefs.grade===2?'contrast(1.07) saturate(1.04) sepia(0.06)':'none'
+  for(let t of textures){t.anisotropy=prefs.surface;t.needsUpdate=true}
+  for(let {inst,i} of tiles)if(i>1)inst.count=Math.ceil(inst.instanceMatrix.count*prefs.cover)
+  cam.far=300+prefs.reach*70;cam.updateProjectionMatrix()
+}
+function start(resume,demo=false) {
+  p = {
+    repute:{},honor: 0,
+    bonds: {},
+    promises: {},
+    tint: 0xbc3211,
+    visited: [],
+    explored: {},
+    seen: [],
+    jobs: [0, 0, 0],
+    hits: [],
+    defeated: [],
+    found: [],
+    hp: 100,
+    silver: 0,
+    arrows: 16,
+    ...(resume ? JSON.parse(localStorage.trail1) : fresh()),
+  };
+  yaw = p.yaw ?? -PI / 2;
+  time = p.time || 0;
+  pin = null;
+  pitch = 0.26;
+  pin = p.pin || null;
+  weapon = p.weapon || 0;
+  cut = null;
+  $("film").hidden = true;
+  until = nextHit = 0;
+  shots.splice(0).forEach((s) => scene.remove(s.o));
+  altitude = vertical = attackUntil = panX = panY = 0;
+  action = 0;
+  speed = 0;
+  if (!renderer) {
+    renderer = new T.WebGLRenderer({ antialias: true });
+    document.body.prepend(renderer.domElement);
+    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    resize();
+    world();
+    requestAnimationFrame(loop);
+  }
+  if (
+    resume &&
+    p.mode !== "boat" &&
+    blocked(p.x, p.z, p.mode === "horse" ? 0.58 : 0.34)
+  ) {
+    let ox = p.x,
+      oz = p.z;
+    relocate: for (let r = 0.45; r <= 14; r += 0.45)
+      for (let i = 0; i < 16; i++) {
+        let x = ox + r * sin((i * PI) / 8),
+          z = oz + r * cos((i * PI) / 8);
+        if (!blocked(x, z, 0.64) && floor(x, z) > 0.05) {
+          p.x = x;
+          p.z = z;
+          break relocate;
+        }
+      }
+  }
+  for (let m of marks) m.o.visible = !p.hits.includes(m.id);
+  for (let f of foes) {
+    f.o.visible = !p.defeated.includes(f.id);
+    f.stun = f.strike = 0;
+    f.hp = 2;
+    f.x = 78 + f.id * 3;
+    f.z = 48 + f.id;
+  }
+  honorUntil = 0;
+  hero.rotation.y = PI - yaw;
+  if(demo)return; stamina=100;lastDraw=-1;eyeSmooth=-100;for(let a of residents){a.x=a.home.x;a.z=a.home.z;a.wait=0;a.route=null;a.returning=false}
+  $("cover").hidden = true;
+  $("hud").hidden = false;
+  close();
+  save();
+}
+let last = 0,
+  speed = 0;
+let eyeSmooth=-100,cameraArm=5
+let shotTime=0
+function opening(now){
+if(now-shotTime<65)return;shotTime=now;time=now*.001
+let a=now*.00024
+let x=61.0,z=-0.2,y=height(x,z)
+hero.visible=true;hero.position.set(x,y+.66,z);hero.rotation.y=2.45;frameStep=.05;hero.pose(time,0,true);gear.forEach(g=>g.visible=false)
+horse.visible=true;horse.position.set(x,y,z);horse.rotation.y=2.45;horse.pose(0)
+boat.position.set(-44,0,0)
+for(let o of actors)o.pose(0,0,false)
+for(let o of residents)o.o.visible=false
+// Heroic 3/4 silhouette: rider & royal horse right-of-center framed before towering golden Vijayanagara temple
+cam.position.set(54.2+0.2*sin(a),y+2.1+0.08*cos(a),3.4+0.2*sin(a*.7));cam.lookAt(59.6,y+2.3,-0.6)
+sky.intensity=1.65;sun.intensity=3.9;sun.position.set(78,24,-22);sun.target.position.set(60,2,-1)
+stars.position.copy(cam.position);rain.visible=false;vault.visible=false;tidal.visible=false;water.visible=true;water.material.uniforms.t.value=time
+water.material.uniforms.light.value=1;scene.fog.color.set(0xcda879);scene.fog.density=.011;wetWind.value=time
+if(dustMotes){dustMotes.visible=true;dustMotes.position.set(60,0,-1);dustMotes.material.color.setHex(0xffe19b);dustMotes.material.opacity=.44}
+for(let {inst,i} of tiles)inst.visible=inst.boundingSphere.center.distanceTo(cam.position)<inst.boundingSphere.radius+60
+for(let {inst,id} of realPlots)inst.visible=inst.boundingSphere.center.distanceTo(cam.position)<inst.boundingSphere.radius+55
+renderer.render(scene,cam)}
+function visualOptions(){
+let host=document.querySelector('article')
+for(let [key,title,labels,values] of [['cover','Vegetation',['Sparse','Normal','Dense'],[.36,.7,1]],['reach','View distance',['Near','Normal','Far'],[.65,1,1.6]],['shade','Shadows',['Off','Soft','Sharp'],[0,1,2]],['surface','Textures',['Low','Medium','High'],[1,2,4]],['grade','Post-processing',['Natural','Filmic','Filmic + glow'],[0,1,2]],['reflections','Water',['Sky','Planar'],[false,true]]]){
+let label=document.createElement('label'),sel=document.createElement('select')
+label.textContent=title;sel.id='opt-'+key
+labels.forEach((str,i)=>sel.add(new Option(str,''+i)))
+sel.selectedIndex=values.indexOf(prefs[key]);sel.onchange=()=>{prefs[key]=values[sel.selectedIndex];remember();resize()};label.append(sel);host.insertBefore(label,host.querySelector('button'))}}
+function preset(){
+let n=quality;Object.assign(prefs,{cover:[.36,.7,1,1][n],reach:[.65,1,1,1.6][n],shade:[0,1,2,2][n],surface:[1,2,4,4][n],grade:[0,2,2,2][n],reflections:n>0})
+}
+function npcRoute(a,target){
+let open=[{x:a.x,z:a.z,cost:0,score:0}],seen=new Set(),out=[]
+for(let i=0;open.length&&i<260;i++){
+open.sort((u,v)=>v.score-u.score);let q=open.pop(),key=Math.round(q.x)+','+Math.round(q.z)
+if(seen.has(key))continue;seen.add(key)
+if(dist(q,target)<1){out.push(target);while(q.last){out.push(q);q=q.last}return out.reverse()}
+for(let [dx,dz] of [[0,1],[0,-1],[1,0],[-1,0],[1,1],[-1,-1],[1,-1],[-1,1]]){
+let x=q.x+dx,z=q.z+dz;if(blocked(x,z,.38)||blocked(q.x+dx*.5,q.z+dz*.5,.3)||floor(x,z)<.1)continue
+let cost=q.cost+hypot(dx,dz);open.push({x,z,last:q,cost,score:cost+dist({x,z},target)})}}
+return [target]}
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  let dt = min(0.067, (now - last) / 1000);
+  last = now;
+  if (!active) {
+    if(!$("cover").hidden){opening(now);return}
+    if (speaker) {
+      frameStep = dt;
+      speaker.talking = true;
+      speaker.pose(0, 0, false);
+      let w = speaker.position,
+        y = w.y + 1.54,
+        angle = speaker.rotation.y + 0.27;
+      hero.visible = false;
+      cam.position.set(
+        w.x + 0.98 * sin(angle),
+        y + 0.08,
+        w.z + 0.98 * cos(angle),
+      );
+      cam.lookAt(w.x + 0.32 * cos(angle), y - 0.06, w.z - 0.32 * sin(angle));
+      if(portraitKey){portraitKey.position.set(w.x+1.1*sin(angle+.75),y+.45,w.z+1.1*cos(angle+.75));portraitKey.intensity=4.5;}
+      stars.position.copy(cam.position);
+      present();
+    } else if(portraitKey) portraitKey.intensity=0;
+    return;
+  }
+  if (wheel) return;
+  let damp = 1 - Math.exp(-dt * 19);
+  yaw += panX * damp;
+  pitch += panY * damp;
+  panX *= 1 - damp;
+  panY *= 1 - damp;
+  vertical -= dt * 14;
+  altitude = max(0, altitude + vertical * dt);
+  if (!altitude) vertical = 0;
+  stream();
+  p.explored[Math.floor(p.x / 125) + "," + Math.floor(p.z / 125)] = 1;
+  for (let a of camps)
+    if (dist(a, p) < 9 && !p.visited.includes(a.id)) {
+      p.visited.push(a.id);
+      say(a.name + " · Travel unlocked");
+      save();
+    }
+  frameStep = dt;
+  time += dt;
+  birds.forEach((o, i) => {
+    let u = i * 1.34 + time * 0.24;
+    o.position.set(-48 + 18 * sin(u), 9 + i * 0.52 + sin(u * 3), 16 * cos(u));
+    o.rotation.y = u + PI / 2;
+    o.children[0].rotation.z = 0.44 * sin(time * 5 + i);
+    o.children[1].rotation.z = -o.children[0].rotation.z;
+  });
+  deer.forEach((o, i) => {
+    let u = time * 0.41 + i * 1.8;
+    o.position.x = 8 + i * 3 + sin(u) * 3;
+    o.position.z = 10 + cos(u) * 3;
+    o.position.y =
+      height(o.position.x, o.position.z) + 0.083 * abs(sin(time * 6));
+    o.rotation.y = u + PI / 2;
+    o.hooves.forEach(
+      (leg, k) =>
+        (leg.rotation.x =
+          0.3 * sin(time * 6 + i) * (k === 1 || k === 2 ? -1 : 1)),
+    );
+  });
+  foam.forEach((o, i) =>
+    o.position.set(
+      34 + 4.7 * abs(sin(i * 7)),
+      13 - ((i + time * 12) % 13),
+      -18.2 + sin(i * 4) * 0.5,
+    ),
+  );
+  let ride = p.mode === "horse",
+    sail = p.mode === "boat",
+    swim = !sail && floor(p.x, p.z) < -0.48;
+  yaw += dt * 1.96 * ((keys.arrowright || 0) - (keys.arrowleft || 0));
+  pitch = clamp(
+    pitch + dt * ((keys.arrowdown || 0) - (keys.arrowup || 0)),
+    0.02,
+    0.95,
+  );
+  if (cut) keys = {};
+  let a = (keys.w || 0) - (keys.s || 0),
+    b = (keys.d || 0) - (keys.a || 0),
+    moving = a || b,
+    dir = yaw + atan2(b, a),
+    fast = keys.shift && (ride||stamina>2) && (!ride || !p.tired);
+  speed += (moving ? 1 - speed : -speed) * min(1, dt * 13);
+  let v =
+    dt *
+    speed *
+    (swim
+      ? 3
+      : sail
+        ? 9
+        : ride
+          ? fast
+            ? 15
+            : keys.c
+              ? 3
+              : 8
+          : keys.c || keys.control
+            ? 1.75
+            : fast
+              ? 7
+              : 4);
+  if (ride) {
+    p.energy = clamp(
+      p.energy + dt * (moving && fast ? (p.saddle ? -6 : -12) : 6),
+      0,
+      100,
+    );
+    if (p.energy === 0) p.tired = true;
+    if (p.energy > 25) p.tired = false;
+  }
+  function valid(x, z) {
+    if (p.vault)
+      return (
+        abs(x - 310) < 7.35 &&
+        abs(z + 220) < 7.35 &&
+        !(abs(abs(x - 310) - 4) < 0.94 && abs(abs(z + 220) - 4) < 0.94) &&
+        z > -224.1
+      );
+    let y = floor(x, z);
+    return (
+      !(ride && abs(x - 37) < 6.45 && abs(abs(z - 48) - 2.44) < 0.32) &&
+      abs(x) < 1999 &&
+      abs(z) < 1999 &&
+      (!sail || y < -0.23) &&
+      (!ride || y >= -0.3) &&
+      !(abs(x - 37) < 6.45 && abs(abs(z) - 2.4) < 0.35) &&
+      !blocked(x, z, ride ? 0.58 : 0.34)
+    );
+  }
+  let ox=p.x,oz=p.z;if (moving) {
+    let n = Math.ceil(v / 0.18);
+    for (let i = 0; i < n; i++) {
+      if (valid(p.x + (v * sin(dir)) / n, p.z)) p.x += (v * sin(dir)) / n;
+      if (valid(p.x, p.z - (v * cos(dir)) / n)) p.z -= (v * cos(dir)) / n;
+    }
+    let angle = PI - dir;
+    hero.rotation.y +=
+      atan2(sin(angle - hero.rotation.y), cos(angle - hero.rotation.y)) *
+      min(1, dt * 12);
+  }
+  v=hypot(p.x-ox,p.z-oz);let y = floor(p.x, p.z),
+    h = sail
+      ? 0.46
+      : ride
+        ? y + 0.68 + 0.042 * speed * sin(phase * 2)
+        : swim
+          ? -1.22
+          : y + altitude;
+  if (ride || sail) Object.assign(p[p.mode], { x: p.x, z: p.z });
+  horse.position.set(p.horse.x, floor(p.horse.x, p.horse.z), p.horse.z);
+  boat.position.set(p.boat.x, 0.065 * sin(time * 2), p.boat.z);
+  if (ride) horse.rotation.y = hero.rotation.y;
+  if (sail) boat.rotation.y = hero.rotation.y;
+  let prev = phase;
+  phase += v * (ride ? 1.23 : 2.55);
+  if (moving && !sail && Math.floor(prev / PI) !== Math.floor(phase / PI))
+    tone(ride ? 83 : swim ? 220 : 110, 0.107);
+  hero.rotation.x = 0;
+  hero.position.set(p.x, h + 0.013 * sin(time * 3), p.z);
+  hero.pose(phase, sail||v<.0001 ? 0 : speed, ride);
+  // Apply terrain slope tilt cleanly via saved base quaternions so feet NEVER accumulate rotation / dance!
+  if (!sail && !swim && !ride && !altitude && !moving) {
+    let slope = clamp(
+      (floor(p.x + 0.28 * sin(hero.rotation.y), p.z + 0.28 * cos(hero.rotation.y)) -
+       floor(p.x - 0.28 * sin(hero.rotation.y), p.z - 0.28 * cos(hero.rotation.y))) / 0.56,
+      -0.28, 0.28
+    );
+    hero.applyFeetSlope?.(-0.32 * slope);
+  }
+  horse.cloth.material.color.set(p.tint);
+  hero.cape.material.color.set(p.tint);
+  if (hero.scabbardMat) hero.scabbardMat.color.set(p.tint);
+  horse.pose(ride&&v>.0001 ? speed : 0);
+  actors.forEach((o, i) => {
+    if (dist(o.position, p) < 4)
+      o.rotation.y = atan2(p.x - o.position.x, p.z - o.position.z);
+    o.pose(time, 0.06, false);
+  });
+  items.forEach((o, i) => {
+    o.visible = !p.loot.includes(relics[i].name);
+    o.rotation.y = time;
+  });
+  let t = goalNow(),
+    near = relics.find((o) => dist(o, p) < 2 && !p.loot.includes(o.name));
+  focus = near
+    ? [
+        "Collect " + near.name,
+        () => {
+          p.loot.push(near.name);
+          tone(960, 1);
+          save();
+        },
+      ]
+    : t && dist(p, t) < 3.1
+      ? [(p.step % 2 ? "Inspect · " : "Speak to ") + t.name, mission]
+      : ride || sail
+        ? [
+            "Dismount",
+            () => {
+              p.mode = "foot";
+              for (let [dx, dz] of [
+                [0, 1.8],
+                [0, -1.8],
+                [1.8, 0],
+                [-1.8, 0],
+              ])
+                if (valid(p.x + dx, p.z + dz)) {
+                  p.x += dx;
+                  p.z += dz;
+                  break;
+                }
+            },
+          ]
+        : dist(p, p.horse) < 3
+          ? [
+              "Mount horse",
+              () => {
+                p.mode = "horse";
+                p.x = p.horse.x;
+                p.z = p.horse.z;
+              },
+            ]
+          : dist(p, p.boat) < 4.5
+            ? [
+                "Board sailboat",
+                () => {
+                  p.mode = "boat";
+                  p.x = p.boat.x;
+                  p.z = p.boat.z;
+                },
+              ]
+            : null;
+  adventure(dt);
+  community(dt);
+  wildlifeTick();
+  predatorsTick(dt);
+  toolsTick(dt, now);
+  secretTick();
+  let goal = p.vault ? { x: 310, z: p.cipher ? -214 : -225 } : pin || t,
+    delta = goal ? atan2(goal.x - p.x, p.z - goal.z) - yaw : 0;
+  updateRadar(goal,dt,moving,fast);$("nav").innerHTML =
+    ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][
+      ((Math.round((yaw * 4) / PI) % 8) + 8) % 8
+    ] +
+    (goal
+      ? '<div style="color:#ffdb84"><span style="display:inline-block;transform:rotate(' +
+        delta +
+        'rad)">▲</span> ◆ ' +
+        Math.round(dist(goal, p)) +
+        " m</div>"
+      : "");
+  if (!p.vault)
+    $("objective").innerHTML =
+      "<small>" +
+      regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] +
+      "</small>" +
+      (pin ? "Custom marker" : objective());
+  $("hint").textContent = focus ? "E   ·   " + focus[0] : "";
+  $("help").textContent =
+    (ride
+      ? "Stamina " + Math.ceil(p.energy) + "%"
+      : sail
+        ? "Sailing"
+        : swim
+          ? "Swimming"
+          : "WASD  Move   ·   Shift  Sprint") +
+    "    ·    Mouse  Look    ·    M  Map    ·    Tab  Bag    ·    Esc  Pause";
+  weatherTick(h, swim, sail);
+  let eyeY=h+(keys.control?.99:1.42)
+  eyeSmooth=abs(eyeSmooth-eyeY)>1.7?eyeY:T.MathUtils.damp(eyeSmooth,eyeY,16,dt)
+  const useShoulder = prefs.shoulder || aiming;
+  let center = new V(p.x, eyeSmooth, p.z),
+    ray = new V(-sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)),
+    length = aiming ? 2.35 : (ride || sail ? 1.35 : prefs.shoulder ? .61 : 1)*(prefs.range||4.5);
+  const shOff = aiming ? 0.72 : 0.53;
+  if (useShoulder && !blocked(center.x + shOff * cos(yaw), center.z + shOff * sin(yaw), 0.3, center.y)) {
+    center.x += shOff * cos(yaw);
+    center.z += shOff * sin(yaw);
+  }
+  for (let i = 0.45; i < length; i += 0.2) {
+    let x = center.x + ray.x * i,
+      z = center.z + ray.z * i,
+      y = center.y + ray.y * i;
+    if (y < floor(x, z) + 0.16 || blocked(x, z, 0.22, y)) {
+      length = max(0.38, i - 0.2);
+      break;
+    }
+  }
+  const targetFov = cut ? 50 : aiming ? 41 : ride && fast ? 64 : weapon === 0 && prefs.shoulder && !ride ? 51 : 58;
+  if (abs(cam.fov - targetFov) > 0.05) { cam.fov = T.MathUtils.damp(cam.fov, targetFov, 8, dt); cam.updateProjectionMatrix(); }
+  const ret = $("reticle"), aimInf = $("aiminfo");
+  if (ret) {
+    if (hitFlash > 0) hitFlash = max(0, hitFlash - dt);
+    lockedTarget = (active && !cut && !wheel && weapon < 3 && p.mode !== "boat") ? findTarget([44, 3.1, 4.5][weapon]) : null;
+    const showRet = !cut && !wheel && active && (weapon < 3 || aiming) && p.mode !== "boat";
+    ret.className = !showRet ? "off" : (aiming ? "ads " : "") + (lockedTarget ? "locked" : (!moving || keys.control ? "tight" : "")) + (hitFlash > 0 ? " hit" : "");
+    if (aimInf) {
+      if (showRet && lockedTarget) {
+        const lbl = lockedTarget.isPred ? (lockedTarget.kind === "tiger" ? "Bengal Tiger" : "Asiatic Lion") : lockedTarget.hp ? "Raider" : "Shield Target";
+        const maxHp = lockedTarget.isPred ? 3 : lockedTarget.hp ? 2 : 1;
+        const curHp = lockedTarget.hp || 1;
+        aimInf.innerHTML = lbl + (lockedTarget._crit ? " · CRIT" : "") + '<div class="pips">' + Array.from({ length: maxHp }, (_, i) => '<i class="' + (i < curHp ? "" : "off") + '"></i>').join("") + "</div>";
+        aimInf.hidden = false;
+      } else aimInf.hidden = true;
+    }
+  }
+  cameraArm=min(length,T.MathUtils.damp(cameraArm,length,7,dt));length=cameraArm;hero.visible = length > 1.16 || !!cut;
+  const shake = hitShake > 0 ? (hitShake = max(0, hitShake - dt * 2.5)) * 0.12 : 0;
+  cam.position.copy(center).addScaledVector(ray, length);
+  if (shake) { cam.position.x += (Math.random() - 0.5) * shake; cam.position.y += (Math.random() - 0.5) * shake; }
+  cam.lookAt(center);
+  horse.visible = ride || horse.position.distanceTo(cam.position) > 2.1;
+  cinema();
+  stars.position.copy(cam.position);detailTick();
+  for (let { inst, i } of tiles)
+    inst.visible =
+      inst.boundingSphere.center.distanceTo(cam.position) <
+      inst.boundingSphere.radius + ((i < 2 ? 95 : 27) + quality * 12)*prefs.reach;
+  present();
+}
+let wasLocked = false;
+let prefs = {
+    look: 3.3,cover:.7,reach:1,shade:1,surface:2,grade:2,reflections:true,
+    shoulder: false,
+    fps: true,
+    ...JSON.parse(localStorage.monsoonPrefs || "{}"),
+  },
+  wheel = false,
+  chosen = 0,
+  dx = 0,
+  dy = 0,
+  panX = 0,
+  panY = 0,
+  hanging = 0,
+  lantern,
+  glow,
+  lockPending = false,
+  frameCount = 0,
+  startFrame = 0,
+  fps = 0,
+  resScale = 1;
+const remember = () =>
+  (localStorage.monsoonPrefs = JSON.stringify({ ...prefs, quality, vol }));
+function lock() {
+  if (
+    !active ||
+    document.pointerLockElement ||
+    lockPending ||
+    !navigator.userActivation.isActive
+  )
+    return;
+  lockPending = true;
+  try {
+    renderer.domElement.requestPointerLock()?.catch(() => {
+      lockPending = false;
+    });
+  } catch {
+    lockPending = false;
+  }
+}
+document.addEventListener("pointerlockerror", () => (lockPending = false));
+document.addEventListener("pointerlockchange", () => {
+  lockPending = false;
+  if (document.pointerLockElement) {
+    wasLocked = true;
+    if (!active) {
+      wasLocked = false;
+      document.exitPointerLock();
+    }
+  } else if (wasLocked) {
+    wasLocked = false;
+    if (active) pause();
+  }
+});
+function equip(n) {
+  weapon = (n + weapons.length) % weapons.length;
+  hanging = 0.28;
+  tone(260 + weapon * 30, 0.09);
+  save();
+}
+const wStats = [
+  ["DMG 1", "RNG 44m", "Ranged precision · auto-lock"],
+  ["DMG 1", "RNG 3.1m", "Fast curved steel blade"],
+  ["DMG 2", "RNG 4.5m", "Heavy reach · staggers beasts"],
+  ["LIGHT", "18m", "Warm oil lantern for night"],
+  ["ATLAS", "WORLD", "Plot golden GPS route"],
+  ["RELIC", "TRACK", "Mark nearest hidden relic"],
+  ["MOUNT", "CALL", "Whistle for your bay horse"],
+  ["TRIAL", "90s", "Timed firefly trail chase"],
+];
+function choose() {
+  const ang = chosen * 45;
+  const st = wStats[chosen];
+  $("wheel").innerHTML =
+    '<div class="wedge" style="background:conic-gradient(from ' + (ang - 22.5) + 'deg,rgba(242,190,82,0.28) 0deg,rgba(242,190,82,0.28) 45deg,transparent 45deg)"></div>' +
+    '<div class="wcenter"><strong>' + weapons[chosen] + '</strong><small>' + st[2] + '</small><div><span class="wstat">' + st[0] + '</span><span class="wstat">' + st[1] + '</span></div><small style="opacity:.65;margin-top:.5em">Release Q or click to equip</small></div>' +
+    weapons.map((w, i) => {
+      const sub = i === 0 ? "× " + p.arrows : i === 3 ? (p.flame ? "LIT" : "OFF") : i === 5 ? p.loot.length + "/3" : "";
+      return '<span data-w="' + i + '" class="' + (chosen === i ? "sel" : "") + '" style="left:' + (50 + 36.5 * sin((i * PI) / 4)) + '%;top:' + (50 - 36.5 * cos((i * PI) / 4)) + '%">' +
+        ["➶", "⚔", "↟", "☼", "✥", "◈", "♘", "✧"][i] + '<small>' + w + (sub ? " " + sub : "") + '</small></span>';
+    }).join("");
+  $("wheel").querySelectorAll("span[data-w]").forEach(el => {
+    el.onpointerenter = () => { chosen = +el.dataset.w; choose(); };
+    el.onclick = () => { chosen = +el.dataset.w; wheel = false; $("wheel").hidden = true; equip(chosen); };
+  });
+}
+function callHorse() {
+  if (p.vault || p.mode !== "foot" || floor(p.x, p.z) < 0)
+    return say("Call from dry land on foot");
+  for (let i = 0; i < 18; i++) {
+    let ang = yaw + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.35;
+    let rad = i < 12 ? 2.85 : 3.9;
+    let x = p.x + rad * sin(ang),
+      z = p.z - rad * cos(ang);
+    if (floor(x, z) > 0.12 && !blocked(x, z, 1.15)) {
+      p.horse = { x, z };
+      tone(1400, 0.45);
+      save();
+      return say("Your horse has arrived");
+    }
+  }
+  say("Find an open space");
+}
+function useItem() {
+  if (weapon < 3) {
+    attack();
+    return;
+  }
+  if (weapon === 3) {
+    p.flame = !p.flame;
+    say(p.flame ? "Lantern lit" : "Lantern out");
+  }
+  if (weapon === 4) atlas();
+  if (weapon === 5) {
+    let a = relics
+      .filter((t) => !p.loot.includes(t.name))
+      .sort((a, b) => dist(p, a) - dist(p, b))[0];
+    if (a) {
+      pin = a;
+      say("Astrolabe · " + a.name + " marked");
+    } else say("Every relic recovered");
+  }
+  if (weapon === 6) callHorse();
+  if (weapon === 7) {
+    if (!p.trial) {
+      p.trial = { start: time, i: 0 };
+      say("Follow the three fireflies in 90 seconds");
+    } else {
+      delete p.trial;
+      pin = null;
+      say("Firefly chase cancelled");
+    }
+  }
+  save();
+}
+let firefly;
+function toolsTick(dt, now) {
+  if (!lantern) {
+    lantern = new T.PointLight(0xff993b, 0, 15);
+    scene.add(lantern);
+    glow = ball(
+      hero.hand,
+      new T.MeshBasicMaterial({ color: 0xffca60 }),
+      0,
+      -0.17,
+      0,
+      0.13,
+      0.22,
+      0.13,
+    );
+    firefly = mesh(
+      scene,
+      new T.OctahedronGeometry(0.32),
+      new T.MeshBasicMaterial({ color: 0xffde66 }),
+      0,
+      0,
+      0,
+    );
+  }
+  lantern.position.copy(hero.position);
+  lantern.position.y += 1.55;
+  lantern.intensity = p.flame ? 13 + sin(time * 13) : 0;
+  glow.visible = !!p.flame;
+  firefly.visible = !!p.trial;
+  if (p.trial) {
+    let t = [
+      [-8, 0],
+      [12, 0],
+      [27, 0],
+    ][p.trial.i];
+    pin = { x: t[0], z: t[1] };
+    firefly.position.set(
+      pin.x,
+      floor(pin.x, pin.z) + 1.4 + 0.25 * sin(time * 4),
+      pin.z,
+    );
+    if (time - p.trial.start > 90) {
+      delete p.trial;
+      pin = null;
+      say("Fireflies vanished · Try again");
+    } else if (dist(pin, p) < 2.6) {
+      tone(880, 0.6);
+      if (++p.trial.i === 3) {
+        p.silver += 20;
+        delete p.trial;
+        pin = null;
+        say("Firefly chase complete · +20 silver");
+        save();
+      }
+    }
+  }
+  hanging = max(0, hanging - dt);
+  gear.forEach((o) => o.scale.setScalar(1 - (0.8 * hanging) / 0.28));
+  frameCount++;
+  if (now - startFrame > 1500) {
+    fps = Math.round((1000 * frameCount) / (now - startFrame));
+    frameCount = 0;
+    startFrame = now;
+    let scale = time < 5 ? 1 : clamp(
+      resScale + (fps < 28 ? -0.1 : fps > 46 ? 0.1 : 0),
+      0.7,
+      1,
+    );
+    if (scale !== resScale) {
+      resScale = scale;
+      resize();
+    }
+  }
+  $("meter").textContent =
+    (prefs.fps ? fps + " FPS   ·   " + weather + "   ·   " : "") +
+    (document.pointerLockElement ? "Mouse captured" : "Click to capture mouse");
+}
+onresize = resize;
+oncontextmenu = (e) => { if (active) e.preventDefault(); };
+onpointerdown = (e) => {
+  if (!active || cut || wheel || e.target !== renderer.domElement) return;
+  if (e.button === 2) { aiming = true; lock(); return; }
+  if ((document.pointerLockElement || aiming) && e.button === 0) useItem();
+  else { drag = true; lock(); }
+};
+onpointerup = (e) => { if (e.button === 2) aiming = false; drag = false; };
+onpointermove = (e) => {
+  if (!active || cut) return;
+  if (wheel) {
+    let rx = document.pointerLockElement ? (dx += e.movementX) : e.clientX - innerWidth / 2;
+    let ry = document.pointerLockElement ? (dy += e.movementY) : e.clientY - innerHeight / 2;
+    if (hypot(rx, ry) > 18) {
+      const next = (Math.round((atan2(rx, -ry) * 4) / PI) + 8) % 8;
+      if (next !== chosen) { chosen = next; choose(); }
+    }
+    return;
+  }
+  if (document.pointerLockElement || drag) {
+    const sens = aiming ? 0.52 : 1.0;
+    panX += e.movementX * prefs.look * 0.001 * sens;
+    panY += e.movementY * prefs.look * 0.001 * sens;
+  }
+};
+onwheel = (e) => {
+  if (!active || cut) return;
+  const next = (weapon + Math.sign(e.deltaY) + weapons.length) % weapons.length;
+  chosen = next;
+  equip(next);
+  $("wheel").hidden = false;
+  choose();
+  clearTimeout(wheelTimer);
+  if (!keys.q) wheelTimer = setTimeout(() => { if (!keys.q) { wheel = false; $("wheel").hidden = true; } }, 1150);
+};
+onkeydown = (e) => {
+  let k = e.key.toLowerCase();
+  if (active && [" ", "tab", "control"].includes(k)) e.preventDefault?.();
+  if (e.repeat) return;
+  if (cut && active) {
+    if (k === " ") skip();
+    if (k === "escape") pause();
+    return;
+  }
+  if (!active) {
+    if (
+      (k === "m" && $("veil").className === "atlas") ||
+      (k === "escape" && !$("veil").hidden)
+    )
+      close();
+    return;
+  }
+  if (k === "escape") return pause();
+  if (wheel) return;
+  keys[k] = 1;
+  if (k === "q") {
+    clearTimeout(wheelTimer);
+    wheel = true;
+    chosen = weapon;
+    dx = dy = 0;
+    $("wheel").hidden = false;
+    choose();
+    return;
+  }
+  if ("123".includes(k) && k.length === 1) equip(+k - 1);
+  if (
+    k === " " &&
+    p.mode === "foot" &&
+    floor(p.x, p.z) > -0.2 &&
+    !altitude &&
+    !keys.control
+  )
+    vertical = 5.6;
+  if (k === "f") useItem();
+  if (k === "h") callHorse();
+  if (k === "v") {
+    prefs.shoulder = !prefs.shoulder;
+    remember();
+  }
+  if (k === "r" && p.arrows < 16) {
+    p.arrows = 16;
+    say("Quiver replenished");
+  }
+  if (k === "m") atlas();
+  if (k === "i" || k === "tab") inventory();
+  if (k === "e" && focus) {
+    action = time + 0.68;
+    focus[1]();
+    focus = null;
+    save();
+  }
+};
+onkeyup = (e) => {
+  let k = e.key.toLowerCase();
+  keys[k] = 0;
+  if (k === "q" && wheel) {
+    wheel = false;
+    $("wheel").hidden = true;
+    equip(chosen);
+  }
+};
+onblur = () => {
+  if (active) pause();
+};
+quality = prefs.quality ?? 1;
+vol = prefs.vol ?? 0.45;
+button("Ⅱ", pause, $("tools"));
+$("buttons").textContent = "Loading journey…";
+loadPeople().catch((e) => {
+  console.error(e);
+  $("buttons").textContent = "Character loading failed. Reload the page.";
+});
+
+

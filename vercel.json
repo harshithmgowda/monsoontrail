@@ -1,0 +1,16 @@
+{
+  "framework": null,
+  "installCommand": "echo skip",
+  "buildCommand": "",
+  "outputDirectory": "preview",
+  "cleanUrls": false,
+  "trailingSlash": false,
+  "headers": [
+    {
+      "source": "/(.*)\\.(js|woff2|png|txt)$",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, must-revalidate" }
+      ]
+    }
+  ]
+}

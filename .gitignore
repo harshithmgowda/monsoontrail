@@ -1,0 +1,30 @@
+# Strictly exclude ALL README / Markdown docs
+*.md
+*.MD
+README*
+readme*
+
+# Dependencies & caches
+node_modules/
+.vercel/
+.cache/
+
+# Heavy raw archives & duplicate builds
+*.zip
+*.tar
+trail/
+
+# Raw unoptimized source assets (packed/optimized versions are tracked)
+field/*.glb
+field/*.jpg
+field/*.json
+field/fern_02/
+field/island_tree_01/
+field/rock_moss_set_01/
+assets/base/
+assets/motion.glb
+
+# Screenshots & logs
+/*.jpg
+/*.png
+*.log
