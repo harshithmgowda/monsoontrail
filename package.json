@@ -7,6 +7,7 @@
   },
   "scripts": {
     "build": "esbuild adventure.js --bundle --minify --loader:.webp=dataurl --loader:.pack=binary --loader:.hdr=binary --loader:.jpg=dataurl --outfile=preview/game.js",
+    "test:journey": "node journey-check.cjs && node render-check.cjs && node campaign-check.cjs",
     "test": "node verify.cjs && node check.cjs && node worldtest.cjs && node livecheck.cjs"
   }
 }

@@ -82,7 +82,7 @@ export const MISSIONS = [
     location: "Western Ghats Village",
     desc: "A monsoon traveller seeks Veer by the village square. Find Devendra, hear his news, receive Raghav's sealed letter, and read it in your journal.",
     requires: null,
-    spawn: { x: -25.2, z: 0.4, yaw: -1.4 },
+    spawn: { x: -21.5, z: 0.35, yaw: -1.1 },
     reward: { silver: 20, honor: 10, item: "Raghav's Sealed Letter" },
     collectible: "Letter from the Monsoon Road",
     cutscene: {
@@ -92,9 +92,9 @@ export const MISSIONS = [
       cam: [-21, 5.2, 10.5, -29, 2.0, -1],
     },
     objectives: [
-      { id: "c1m1_explore", type: "reach", text: "Walk to the village market lantern", x: -25.5, z: -2.0, r: 4.5, label: "Village Square" },
-      { id: "c1m1_talk", type: "talk", text: "Speak with the mysterious merchant Devendra", x: -27.8, z: -1.6, r: 5.2, npc: "Devendra", dialogue: "devendra_intro", label: "Devendra" },
-      { id: "c1m1_letter", type: "collect", text: "Inspect the sealed packet from Raghav", x: -26.8, z: -2.2, r: 4.2, label: "Sealed Letter", noteTitle: "Raghav's Sealed Letter", noteText: "“Veer, if this reaches you before the rains lift, know I did not lose my way. The old kings hid a shared sea-to-mountain route between Malabar, the Sahyadri passes, and Vijayanagara. Find my journal beneath our house rafters, trust the harbour pilots, and finish the chart.”" },
+      { id: "c1m1_explore", type: "reach", text: "Walk to the village market lantern", x: -25.5, z: -2.0, r: 2.4, label: "Village Square" },
+      { id: "c1m1_talk", type: "talk", text: "Speak with the mysterious merchant Devendra", x: -27.8, z: -1.6, r: 3.6, npc: "Devendra", dialogue: "devendra_intro", label: "Devendra" },
+      { id: "c1m1_letter", type: "collect", text: "Inspect the sealed packet from Raghav", x: -26.8, z: -2.2, r: 2.6, label: "Sealed Letter", noteTitle: "Raghav's Sealed Letter", noteText: "“Veer, if this reaches you before the rains lift, know I did not lose my way. The old kings hid a shared sea-to-mountain route between Malabar, the Sahyadri passes, and Vijayanagara. Find my journal beneath our house rafters, trust the harbour pilots, and finish the chart.”" },
       { id: "c1m1_read", type: "journal", text: "Open your Journal (J) to read the letter", x: -22.2, z: -0.6, r: 999, label: "Open Journal (J)" },
     ],
   },
@@ -106,19 +106,19 @@ export const MISSIONS = [
     location: "Veer's Homestead",
     desc: "Step inside Veer's home in the market lane. Inspect family keepsakes, uncover old harbour ledgers, and recover Raghav's hidden journal.",
     requires: "c1_m1",
-    spawn: { x: -29, z: 3.8, yaw: 0 },
+    spawn: { x: -27.75, z: 1.8, yaw: 0 },
     reward: { silver: 25, honor: 12, item: "The Cartographer's Journal" },
     collectible: "Old Survey Ledger",
     cutscene: {
       eyebrow: "CHAPTER I · MEMORIES OF HOME",
       line: "Inside the timber walls where Veer grew up, the scent of cedar and damp earth still holds traces of his father’s unfinished maps.",
-      cam: [-25, 4.4, 7.2, -29, 2.0, -1],
+      cam: [-24, 4.8, 3.6, -29, 3.0, -9],
     },
     objectives: [
-      { id: "c1m2_enter", type: "reach", text: "Enter Veer's house through the front doorway", x: -29, z: -0.8, r: 3.4, label: "Veer's House" },
-      { id: "c1m2_keepsake", type: "inspect", text: "Inspect Raghav's brass compass keepsake", x: -30.1, z: -1.6, r: 3.0, label: "Compass Keepsake", noteTitle: "Father's Brass Compass", noteText: "Its needle has been inked with three tiny symbols: a moon wave, a cloud drop, and a golden sun disc." },
-      { id: "c1m2_ledger", type: "inspect", text: "Examine the historical trade ledger", x: -27.9, z: -1.6, r: 3.0, label: "Trade Ledger", noteTitle: "Old Survey Ledger", noteText: "Entries mark spices hauled from Malabar piers to Sahyadri bridges before entering Vijayanagara’s southern arch—signed R.C., 1519." },
-      { id: "c1m2_journal", type: "collect", text: "Recover Raghav's hidden journal", x: -29, z: -2.4, r: 3.2, label: "Hidden Journal", noteTitle: "The Cartographer's Journal", noteText: "Half its pages are torn, leaving three blanks marked: Malabar Fragment, Sahyadri Fragment, and Vijayanagara Fragment." },
+      { id: "c1m2_enter", type: "reach", text: "Enter Veer's house through the front doorway", x: -27.75, z: -8, r: 1.45, homeOffset: 0.65, label: "Veer's House" },
+      { id: "c1m2_keepsake", type: "inspect", text: "Inspect Raghav's brass compass keepsake", x: -28.35, z: -9, r: 1.65, homeOffset: -0.55, label: "Compass Keepsake", noteTitle: "Father's Brass Compass", noteText: "Its needle has been inked with three tiny symbols: a moon wave, a cloud drop, and a golden sun disc." },
+      { id: "c1m2_ledger", type: "inspect", text: "Examine the historical trade ledger", x: -29.7, z: -9, r: 1.5, homeOffset: -0.55, label: "Trade Ledger", noteTitle: "Old Survey Ledger", noteText: "Entries mark spices hauled from Malabar piers to Sahyadri bridges before entering Vijayanagara’s southern arch—signed R.C., 1519." },
+      { id: "c1m2_journal", type: "collect", text: "Recover Raghav's hidden journal", x: -30.48, z: -9, r: 1.65, homeOffset: 0.05, label: "Hidden Journal", noteTitle: "The Cartographer's Journal", noteText: "Half its pages are torn, leaving three blanks marked: Malabar Fragment, Sahyadri Fragment, and Vijayanagara Fragment." },
     ],
   },
   {
@@ -165,7 +165,7 @@ export const MISSIONS = [
     },
     objectives: [
       { id: "c2m1_harbour", type: "discover", text: "Survey the timber harbour jetty", x: -41, z: 0, r: 5.5, label: "Malabar Jetty" },
-      { id: "c2m1_fishing", type: "discover", text: "Visit the south fishing village overlook", x: -64, z: 54, r: 10.0, label: "Fishing Coast" },
+      { id: "c2m1_fishing", type: "discover", text: "Sail south to the fishing village jetty", x: -108, z: 125, r: 9.5, label: "Fishing village pier" },
     ],
   },
   {
@@ -218,7 +218,7 @@ export const MISSIONS = [
     },
     objectives: [
       { id: "c2m4_reach", type: "reach", text: "Cross by boat or swim to Tide Isle", x: -66, z: 0, r: 9.0, label: "Tide Isle" },
-      { id: "c2m4_puzzle", type: "puzzle", text: "Solve the Tide Dial symbol lock (Moon → Wave → Star)", x: -69, z: 0, r: 5.5, label: "Tide Dial", puzzle: { title: "Malabar Tide Dial", prompt: "Align the three tidal carvings in the order pilots sail.", order: ["Moon", "Wave", "Star"], options: ["Wave", "Star", "Moon"] } },
+      { id: "c2m4_puzzle", type: "puzzle", text: "Read the pilot’s carvings on the Tide Dial", x: -69, z: 0, r: 5.5, label: "Tide Dial", puzzle: { title: "Malabar Tide Dial", prompt: "“We set out when the pale disc rises. The swell carries us, and a single light in the north guides us home.”", order: ["Moon", "Wave", "Star"], options: ["Wave", "Star", "Moon"] } },
     ],
   },
 
@@ -238,11 +238,11 @@ export const MISSIONS = [
       video: "cutscenes/04_sahyadri_waterfall.mp4",
       eyebrow: "CHAPTER III · WHISPERS OF THE SAHYADRI",
       line: "Emerald ridges swallow the western horizon. Here the monsoon feeds the rivers—and shelters secrets older than the crown.",
-      cam: [24, 6.4, 10, 36.8, 5.5, -18],
+      cam: [33, 9.8, 3, 36.8, 5.5, -18],
     },
     objectives: [
       { id: "c3m1_bridge", type: "discover", text: "Step onto King's Bridge", x: 36.8, z: 0, r: 6.5, label: "King's Bridge" },
-      { id: "c3m1_falls", type: "discover", text: "Observe the Sahyadri Waterfall from the north bank", x: 36.8, z: -6.5, r: 6.5, label: "Sahyadri Falls" },
+      { id: "c3m1_falls", type: "discover", text: "Observe the Sahyadri Waterfall from the north bank", x: 30, z: -8, r: 4.2, label: "Sahyadri Falls" },
     ],
   },
   {
@@ -275,7 +275,7 @@ export const MISSIONS = [
     collectible: "Gorge Sluice Rubbing",
     objectives: [
       { id: "c3m3_find", type: "reach", text: "Find the Flood Mark shrine beside the falls", x: 23, z: -15, r: 4.5, label: "Flood Mark Shrine" },
-      { id: "c3m3_puzzle", type: "puzzle", text: "Decode the Sluice Symbols (Cloud → Drop → River)", x: 23, z: -15, r: 5.0, label: "Sluice Gate", puzzle: { title: "Sahyadri Sluice Lock", prompt: "Trace how monsoon rain crosses the Western Ghats.", order: ["Cloud", "Drop", "River"], options: ["River", "Cloud", "Drop"] } },
+      { id: "c3m3_puzzle", type: "puzzle", text: "Trace the path of the monsoon on the sluice", x: 23, z: -15, r: 5.0, label: "Sluice Gate", puzzle: { title: "Sahyadri Sluice Lock", prompt: "“I gather above the peaks, fall alone on a leaf, then run with a thousand others to the sea.”", order: ["Cloud", "Drop", "River"], options: ["River", "Cloud", "Drop"] } },
     ],
   },
   {
@@ -336,7 +336,7 @@ export const MISSIONS = [
       cam: [78, 5.0, 6.0, 96, 3.0, 0],
     },
     objectives: [
-      { id: "c4m2_talk", type: "talk", text: "Speak with historian Revati", x: 64, z: 0, r: 5.5, npc: "Revati", dialogue: "revati_ch4", label: "Revati" },
+      { id: "c4m2_talk", type: "talk", text: "Speak with historian Revati", x: 68, z: 0, r: 4.2, npc: "Revati", dialogue: "revati_ch4", label: "Revati" },
       { id: "c4m2_pillar", type: "inspect", text: "Study the inscribed temple colonnade pillar", x: 86, z: 5.2, r: 4.5, label: "Inscribed Pillar", noteTitle: "Pillar Inscription", noteText: "“When tide meets river and sun strikes the eastern hill, the three charts point beyond the crown walls.”" },
     ],
   },
@@ -352,8 +352,8 @@ export const MISSIONS = [
     reward: { silver: 55, honor: 18 },
     collectible: "Star Cipher Plate",
     objectives: [
-      { id: "c4m3_reach", type: "reach", text: "Ride to Sun Watch east of the temple", x: 140, z: -20, r: 8.5, label: "Sun Watch" },
-      { id: "c4m3_puzzle", type: "puzzle", text: "Align the Royal Inscription (Tide → River → Star)", x: 140, z: -20, r: 8.0, label: "Cipher Dial", puzzle: { title: "Vijayanagara Cipher Dial", prompt: "Unite the three lands in the order Raghav recorded them.", order: ["Tide", "River", "Star"], options: ["Star", "Tide", "River"] } },
+      { id: "c4m3_reach", type: "reach", text: "Ride to Sun Watch northeast of the temple", x: 116, z: -48, r: 8.5, label: "Sun Watch" },
+      { id: "c4m3_puzzle", type: "puzzle", text: "Decode the inscription at Sun Watch", x: 116, z: -48, r: 8.0, label: "Cipher Dial", puzzle: { title: "Vijayanagara Cipher Dial", prompt: "“First I sailed the coast, then I followed the water inland. At the court I learned to read the night sky.”", order: ["Tide", "River", "Star"], options: ["Star", "Tide", "River"] } },
     ],
   },
   {
@@ -402,10 +402,10 @@ export const MISSIONS = [
     reward: { silver: 85, honor: 24 },
     collectible: "Raghav's Final Testament",
     cutscene: {
-      video: "cutscenes/06_ending_guardian.mp4",
+
       eyebrow: "CHAPTER V · THE FORGOTTEN SANCTUARY",
       line: "High above the clouds, stone braziers flicker gently around the quiet archive where Raghav hid his life’s work.",
-      cam: [318, 12, -202, 310, 4, -220],
+      cam: [318, 46, -202, 310, 5, -220],
     },
     objectives: [
       { id: "c5m2_sanctuary", type: "reach", text: "Enter the sanctuary battlements at Ivory Fort", x: 310, z: -220, r: 10.0, label: "Forgotten Sanctuary" },
@@ -434,8 +434,9 @@ export const DIALOGUES = {
     npc: "Devendra",
     role: "Mysterious Monsoon Traveller",
     lines: [
-      { text: "You carry Raghav's eyes, young man. Ten monsoons I kept this letter dry waiting for the passes to clear.", speaker: "Devendra" },
-      { text: "Your father mapped a road the royal courts wished forgotten—linking Malabar’s harbours to Vijayanagara.", speaker: "Devendra" },
+      { text: "You have Raghav’s eyes. He sewed this letter into the lining of my saddlebag ten rains ago.", speaker: "Devendra" },
+      { text: "I buried an empty urn for him. You let me believe he was dead.", speaker: "Veer" },
+      { text: "The toll men searched every boat I took. Yesterday the last watchman left the pier. Read what your father wrote.", speaker: "Devendra" },
     ],
     choices: [
       {
@@ -600,7 +601,9 @@ export const NPC_CODEX = [
 ];
 
 export function validateStory(raw) {
-  if (raw && typeof raw === "object" && raw._v === 1) return raw;
+  if (raw && typeof raw === "object" && raw._v === 1 &&
+    ["completedMissions","notes","fragments","dialogueHistory","discoveredLocations"].every(k=>Array.isArray(raw[k])) &&
+    ["completedObjectives","bestTimes","achievements","decisions"].every(k=>raw[k] && typeof raw[k]==="object")) return raw;
   const base = {
     _v: 1,
     mode: "story", // "story" | "freeroam" | "demo"
@@ -653,21 +656,29 @@ export function createStoryEngine(api) {
   let achQueue = [];
   let achShowing = false;
   let photoActive = false;
-  let photoFilterIdx = 0;
-  let lastPlaytimeTick = 0;
+  let photoFilterIdx = 0, photoBase = "";
+  let loading = false;
+  // Resolve the house after the seeded village has been built. Keep the exported data immutable.
+  const missions = MISSIONS.map(m => ({...m, objectives: m.objectives.map(o =>
+    o.homeOffset == null ? o : {...o, z: api.homeZ + o.homeOffset})}));
+  function currentObjective() {
+    const st = getP()?.story;
+    if (!st?.activeMissionId || st.mode === "freeroam") return null;
+    return missionById(st.activeMissionId)?.objectives.find(o => !st.completedObjectives[st.activeMissionId]?.includes(o.id));
+  }
   let activeDialogue = null;
   let activeCutscene = null;
   let typingTimer = null;
 
   const ensure = () => {
     const p = getP();
-    p.story = validateStory(p.story);
+    if (p.story?._v !== 1) p.story = validateStory(p.story);
     return p;
   };
 
-  function missionById(id) { return MISSIONS.find((m) => m.id === id); }
+  function missionById(id) { return missions.find((m) => m.id === id); }
   function chapterById(id) { return CHAPTERS.find((c) => c.id === id); }
-  function chapterMissions(chId) { return MISSIONS.filter((m) => m.chapter === chId); }
+  function chapterMissions(chId) { return missions.filter((m) => m.chapter === chId); }
 
   function isChapterUnlocked(chId, st) {
     const ch = chapterById(chId);
@@ -704,6 +715,7 @@ export function createStoryEngine(api) {
     const el = document.createElement("div");
     el.className = "stToast " + kind;
     el.innerHTML = `<div class="stIcon">${kind === "ach" ? "🏆" : kind === "journal" ? "📜" : "✦"}</div><div><strong>${title}</strong><small>${sub || ""}</small></div>`;
+    while (host.childElementCount >= 2) host.firstElementChild.remove();
     host.appendChild(el);
     requestAnimationFrame(() => el.classList.add("in"));
     setTimeout(() => {
@@ -752,7 +764,10 @@ export function createStoryEngine(api) {
 
   // ---- 3D Objective Beacons & Devendra NPC ----
   function clearBeacons() {
-    for (const b of beacons) scene.remove(b.mesh);
+    for (const b of beacons) {
+      scene.remove(b.mesh);
+      b.mesh.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+    }
     beacons = [];
     if (devendraMesh) { devendraMesh.visible = false; }
   }
@@ -771,37 +786,64 @@ export function createStoryEngine(api) {
     const p = ensure();
     const st = p.story;
     if (st.mode === "freeroam" || !st.activeMissionId) return;
-    const m = missionById(st.activeMissionId);
-    if (!m) return;
-    const done = st.completedObjectives[m.id] || [];
-    const curObj = m.objectives.find((o) => !done.includes(o.id));
+    const curObj = currentObjective();
     if (!curObj) return;
-    if (curObj.npc === "Devendra") spawnDevendra(curObj.x, curObj.z);
-    if (curObj.type === "journal") {
-      setPin(null);
-      return;
-    }
+    if (curObj.id.startsWith("c1m1_")) spawnDevendra(-27.8, -1.6);
+    if (curObj.type === "journal") return;
     const g = group(scene, curObj.x, floor(curObj.x, curObj.z), curObj.z);
     const ring = new T.Mesh(
-      new T.TorusGeometry(0.95, 0.06, 8, 28).rotateX(Math.PI / 2),
+      new T.TorusGeometry(0.54, 0.016, 8, 28).rotateX(Math.PI / 2),
       new T.MeshBasicMaterial({ color: 0xf4c455, transparent: true, opacity: 0.72 }),
     );
     ring.position.y = 0.08;
     g.add(ring);
     const diam = new T.Mesh(
-      new T.OctahedronGeometry(0.32),
+      new T.OctahedronGeometry(0.17),
       new T.MeshBasicMaterial({ color: 0xffe28a, transparent: true, opacity: 0.92 }),
     );
     diam.position.y = 2.65;
     g.add(diam);
-    const pillar = new T.Mesh(
-      new T.CylinderGeometry(0.08, 0.36, 4.2, 12, 1, true),
-      new T.MeshBasicMaterial({ color: 0xf2c057, transparent: true, opacity: 0.14, side: T.DoubleSide, depthWrite: false }),
-    );
-    pillar.position.y = 2.1;
-    g.add(pillar);
-    beacons.push({ mesh: g, diam, obj: curObj });
-    setPin({ x: curObj.x, z: curObj.z, name: curObj.label });
+    // Physical clues at the marked site, all owned and disposed by this beacon.
+    if (["collect", "inspect"].includes(curObj.type) && !/pillar|stone/.test(curObj.id)) {
+      const clue = new T.Group();
+      g.add(clue);
+      const compass = curObj.id === "c1m2_keepsake";
+      const book = /ledger|journal/.test(curObj.id);
+      const supplies = curObj.id === "c1m3_supplies";
+      const part = (geo, color, y, metalness = 0) => {
+        const obj = new T.Mesh(geo, new T.MeshStandardMaterial({color, metalness, roughness: metalness ? .28 : .78}));
+        obj.castShadow = obj.receiveShadow = true;
+        obj.position.y = y;
+        clue.add(obj);
+        return obj;
+      };
+      if (compass) {
+        part(new T.CylinderGeometry(.135,.14,.045,40),0xc79643,.028,.82);
+        part(new T.CylinderGeometry(.116,.116,.01,40),0xffebbd,.055);
+        part(new T.BoxGeometry(.022,.01,.208),0x982815,.066,.25).rotation.y=.4;
+      } else {
+        const thick = supplies ? .27 : book ? .08 : .025;
+        part(new T.BoxGeometry(.39,thick,.29), supplies ? 0x946239 : 0xf1dbac,thick/2);
+        if (book) {
+          part(new T.BoxGeometry(.42,.02,.31),0x562719,thick);
+          part(new T.BoxGeometry(.42,.014,.31),0x562719,0);
+          part(new T.BoxGeometry(.025,thick,.31),0x401b0b,thick*.5).position.x=-.196;
+          for(const side of [-1,1]){
+            part(new T.BoxGeometry(.36,.003,.005),0xc68c3a,thick+.011,.55).position.z=side*.128;
+            part(new T.BoxGeometry(.005,.003,.258),0xc68c3a,thick+.011,.55).position.x=side*.18;
+          }
+          for(let i=0;i<5;i++)
+            part(new T.BoxGeometry(.392,.002,.291),0xbd9e64,.015+i*.012);
+        }
+        part(new T.BoxGeometry(.035,.035+thick,.31),0x6c3623,thick/2);
+        part(new T.CylinderGeometry(.05,.052,.023,24),0x962114,thick+.025);
+        part(new T.CylinderGeometry(.034,.034,.005,8),0xc38f41,thick+.038,.52);
+      }
+      clue.position.y = compass ? .52 : book ? .246 : .035;
+      clue.rotation.y = .32;
+    }
+    beacons.push({ mesh: g, diam, ring, obj: curObj });
+
   }
 
   // ---- Overlay Helper (Full-screen dark translucent antique-gold UI screens) ----
@@ -815,14 +857,16 @@ export function createStoryEngine(api) {
       document.body.appendChild(ov);
     }
     ov.hidden = false;
+    api.freeze();
     // Exit pointer lock AFTER ov.hidden=false so pointerlockchange knows an overlay is open & won't trigger pause()!
     try { document.exitPointerLock?.(); } catch {}
     return ov;
   }
   function closeStoryOverlay() {
     const ov = document.getElementById("storyUI");
-    if (ov) { ov.hidden = true; ov.innerHTML = ""; }
+    if (ov) { ov.hidden = true; ov.innerHTML = ""; ov.style.backgroundImage = ""; }
     if (typingTimer) { clearInterval(typingTimer); typingTimer = null; }
+    activeDialogue = null;
     api.resumeIfInGame?.();
   }
 
@@ -849,7 +893,7 @@ export function createStoryEngine(api) {
     st.textContent = `
       #cutVideo{position:fixed;inset:0;z-index:28;background:#000;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .4s ease}
       #cutVideo.on{opacity:1}
-      #cutVideo video{width:100%;height:100%;object-fit:cover;background:#000}
+      #cutVideo video{width:100%;height:100%;object-fit:contain;background:#000}
       #cutVideo .cvBarTop,#cutVideo .cvBarBot{position:fixed;left:0;right:0;height:8.5vh;background:#000;z-index:29;pointer-events:none}
       #cutVideo .cvBarTop{top:0}
       #cutVideo .cvBarBot{bottom:0}
@@ -875,6 +919,8 @@ export function createStoryEngine(api) {
   }
   function playCutscene(cfg, onDone) {
     if (!cfg) return onDone?.();
+    api.clearInput();
+    for (const b of beacons) b.diam.visible = b.ring.visible = false;
     try { document.exitPointerLock?.(); } catch {}
     const hud = document.getElementById("hud");
     const vl = document.getElementById("veil");
@@ -890,13 +936,13 @@ export function createStoryEngine(api) {
       document.body.appendChild(ov);
       const vid = ov.querySelector("video");
       const skipBtn = ov.querySelector(".cvSkip");
-      activeCutscene = { ...cfg, isVideo: true, start: getTime(), dur: 30, onDone };
+      const playing = activeCutscene = { ...cfg, isVideo: true, start: getTime(), dur: 30, onDone };
       setCut?.(activeCutscene);
-      requestAnimationFrame(() => ov.classList.add("on"));
+      requestAnimationFrame(() => { if (activeCutscene === playing) ov.classList.add("on"); });
       skipBtn.onclick = skipCutscene;
-      vid.onended = skipCutscene;
+      vid.onended = () => { if (activeCutscene === playing) skipCutscene(); };
       const fallback3D = () => {
-        if (!activeCutscene || !activeCutscene.isVideo) return;
+        if (activeCutscene !== playing) return;
         closeCutVideo();
         activeCutscene = { ...cfg, isVideo: false, start: getTime(), dur: cfg.dur || 5.2, onDone };
         const film = document.getElementById("film");
@@ -907,9 +953,15 @@ export function createStoryEngine(api) {
         setCut?.(activeCutscene);
       };
       vid.onerror = fallback3D;
+      // A stalled download must never trap the player behind a black screen.
+      let watchdog;
+      const arm = () => { clearTimeout(watchdog); watchdog = setTimeout(fallback3D, 6500); };
+      vid.onwaiting = arm;
+      vid.onplaying = () => clearTimeout(watchdog);
+      arm();
       vid.src = cfg.video;
       vid.play().catch((err) => {
-        if (!activeCutscene || !activeCutscene.isVideo) return;
+        if (activeCutscene !== playing) return;
         if (err && err.name === "AbortError") return;
         // If browser blocks unmuted autoplay after loader delay, retry muted smoothly
         vid.muted = true;
@@ -931,6 +983,8 @@ export function createStoryEngine(api) {
   function skipCutscene() {
     if (!activeCutscene) return;
     const cb = activeCutscene.onDone;
+    for (const b of beacons) b.diam.visible = b.ring.visible = true;
+    api.clearInput();
     activeCutscene = null;
     closeCutVideo();
     const film = document.getElementById("film");
@@ -951,11 +1005,15 @@ export function createStoryEngine(api) {
     const ov = getStoryOverlay();
     ov.hidden = false;
     ov.className = "storyDlgMode";
+    const actor = dlg.npc === "Devendra" ? devendraMesh :
+      getActors()[{ Devi: 0, Meera: 3, "Elder Meera": 3, Kannan: 4, Revati: 5 }[dlg.npc]];
+    if (actor) api.frameSpeaker(actor);
 
     function renderLine() {
       if (typingTimer) { clearInterval(typingTimer); typingTimer = null; }
       const atChoices = activeDialogue.idx >= dlg.lines.length;
       const line = atChoices ? dlg.lines[dlg.lines.length - 1] : dlg.lines[activeDialogue.idx];
+      api.setTalking(line.speaker !== "Veer" && !atChoices);
       const honorTag = p.honor >= 25 ? "Respected Traveller" : p.honor <= -15 ? "Wary Reputation" : "Neutral Standing";
       ov.innerHTML = `
         <div class="dlgBox">
@@ -967,7 +1025,7 @@ export function createStoryEngine(api) {
               <button class="dlgMini" id="dlgSkipBtn">Skip</button>
             </div>
           </div>
-          <p class="dlgText" id="dlgText"></p>
+          <div class="speaking">${line.speaker}</div><p class="dlgText" id="dlgText"></p>
           <div class="dlgHist" id="dlgHist" hidden></div>
           <div class="dlgFoot" id="dlgFoot"></div>
         </div>`;
@@ -1018,6 +1076,8 @@ export function createStoryEngine(api) {
             if (ch.journalNote) addJournalNote(dlg.npc + " — Conversation", ch.journalNote);
             st.dialogueHistory.push({ speaker: "Veer", text: ch.label });
             st.dialogueHistory.push({ speaker: dlg.npc, text: ch.reply });
+            api.setTalking(true);
+            ov.querySelector(".speaking").textContent = dlg.npc;
             txtEl.textContent = ch.reply;
             foot.innerHTML = "";
             const doneBtn = document.createElement("button");
@@ -1133,43 +1193,77 @@ export function createStoryEngine(api) {
     const p = ensure();
     const st = p.story;
     const m = missionById(missionId);
-    if (!m) return;
+    if (!m || loading || !isMissionUnlocked(m, st)) return;
+    const same = st.activeMissionId === m.id && !opts.replay;
+    const checkpoint = opts.onTrail ? {x:p.x, z:p.z, yaw:api.getYaw(), mode:p.mode}
+      : same && st.checkpoint?.missionId === m.id ? st.checkpoint : m.spawn;
+    if (same && !opts.restart) {
+      closeStoryOverlay();
+      document.getElementById("cover").hidden = true;
+      document.getElementById("hud").hidden = false;
+      close();
+      syncBeacons();
+      return;
+    }
+    loading = true;
     closeStoryOverlay();
     const cv0 = document.getElementById("cover");
     if (cv0) cv0.hidden = true;
     close();
+    api.freeze();
     showLoaderBrief(m.title, `CHAPTER ${chapterById(m.chapter).num} · ${m.location.toUpperCase()}`, () => {
-      st.mode = opts.demo ? "demo" : "story";
+      loading = false;
+      api.resumeIfInGame();
+      st.mode = opts.demo || st.mode === "demo" ? "demo" : "story";
       st.chapterId = m.chapter;
       st.activeMissionId = m.id;
-      if (opts.replay) st.completedObjectives[m.id] = [];
+      if (opts.replay || (!same && st.completedMissions.includes(m.id))) st.completedObjectives[m.id] = [];
+      if (!same) st.missionSeconds = 0;
+      setPin(null);
       st.completedObjectives[m.id] ??= [];
       st.missionStartAt = getTime();
-      st.checkpoint = { missionId: m.id, x: m.spawn.x, z: m.spawn.z, yaw: m.spawn.yaw };
+      st.checkpoint = { ...checkpoint, missionId: m.id };
       if (!st.discoveredLocations.includes(m.location)) st.discoveredLocations.push(m.location);
       const cv = document.getElementById("cover");
       const hd = document.getElementById("hud");
       if (cv) cv.hidden = true;
       if (hd) hd.hidden = false;
-      setHeroTransform(m.spawn.x, m.spawn.z, m.spawn.yaw);
-      setMode("foot");
+      setHeroTransform(checkpoint.x, checkpoint.z, checkpoint.yaw);
+      setMode(checkpoint.mode || "foot");
       syncBeacons();
       save();
-      if (m.cutscene) {
-        playCutscene(m.cutscene, () => {
-          say(`${m.title} · ${m.objectives[0].text}`);
-        });
-      } else {
-        say(`${m.title} · ${m.objectives[0].text}`);
-      }
+      const intro = () => say(m.title + " · " + (currentObjective()?.text || m.location));
+      if (m.cutscene && !same && !arrivalScenes[m.id]) playCutscene(m.cutscene, intro);
+      else intro();
     });
+  }
+
+  // Establish the place when Veer actually arrives. The final film belongs only to the ending.
+  const arrivalScenes = {
+    c2_m1: "c2m1_harbour", c3_m1: "c3m1_bridge", c4_m1: "c4m1_gate",
+    c4_m2: "c4m2_talk", c5_m2: "c5m2_sanctuary"
+  };
+  const reveals = {
+    c1m2_ledger: ["Veer · The missing pages", "There’s an imprint in the ledger. Father pressed so hard I can read it through the paper. ‘Look under the mat.’"],
+    c3m3_find: ["The flood mark", "Three cuts in the stone. The highest is worn smooth by rain. The lowest still holds water."],
+    c4m3_reach: ["Sun Watch", "From the dial I can see the old road slipping between the fields. The toll gate is on the wrong road."]
+  };
+  function afterClue(m, obj) {
+    const reveal = reveals[obj.id];
+    if (arrivalScenes[m.id] === obj.id) playCutscene(m.cutscene);
+    else if (reveal) {
+      const h = floor(obj.x, obj.z);
+      playCutscene({eyebrow: reveal[0], line: reveal[1], dur: 5.6,
+        cam: [obj.x+2.6,h+2.8,obj.z+3.5,obj.x,h+.65,obj.z],
+        interior: obj.homeOffset != null});
+    }
   }
 
   function completeMissionObjective(missionId, objId) {
     const p = ensure();
     const st = p.story;
     const m = missionById(missionId);
-    if (!m) return;
+    if (!m || st.activeMissionId !== missionId || currentObjective()?.id !== objId) return;
     st.completedObjectives[m.id] ??= [];
     if (st.completedObjectives[m.id].includes(objId)) return;
     st.completedObjectives[m.id].push(objId);
@@ -1181,7 +1275,7 @@ export function createStoryEngine(api) {
     const allDone = m.objectives.every((o) => st.completedObjectives[m.id].includes(o.id));
     if (allDone) {
       if (!st.completedMissions.includes(m.id)) st.completedMissions.push(m.id);
-      const elapsed = Math.max(1, getTime() - (st.missionStartAt || 0));
+      const elapsed = Math.max(1, st.missionSeconds ?? getTime() - (st.missionStartAt || 0));
       if (!st.bestTimes[m.id] || elapsed < st.bestTimes[m.id]) st.bestTimes[m.id] = elapsed;
       if (m.reward?.silver) p.silver = (p.silver || 0) + m.reward.silver;
       if (m.reward?.honor) honor(m.reward.honor, m.title);
@@ -1189,8 +1283,8 @@ export function createStoryEngine(api) {
       if (m.reward?.fragment && !st.fragments.includes(m.reward.fragment)) st.fragments.push(m.reward.fragment);
       if (m.collectible) addJournalNote(m.collectible, `Collected during ${m.title}.`);
       st.activeMissionId = null;
+      st.checkpoint = null;
       clearBeacons();
-      setPin(null);
       checkAutoAchievements();
       save();
 
@@ -1201,8 +1295,7 @@ export function createStoryEngine(api) {
         const ch = chapterById(m.chapter);
         const chComplete = chapterStats(m.chapter, st).done === chapterMissions(m.chapter).length;
         showToast("ach", `Mission Complete · ${m.title}`, `+${m.reward?.silver || 0} silver · +${m.reward?.honor || 0} honor`);
-        setTimeout(() => {
-          if (activeCutscene) return;
+        {
           const ov = getStoryOverlay();
           ov.hidden = false;
           ov.className = "storyModalMode";
@@ -1211,23 +1304,28 @@ export function createStoryEngine(api) {
               <div class="sEyebrow">${chComplete ? "CHAPTER " + ch.num + " COMPLETE" : "MISSION COMPLETE"}</div>
               <h2>${m.title}</h2>
               <p class="sLead">${chComplete ? `You earned <strong>${ch.reward}</strong> and unlocked the next chapter.` : `Reward: +${m.reward?.silver || 0} silver, +${m.reward?.honor || 0} honor${m.reward?.item ? " · " + m.reward.item : ""}.`}</p>
-              <p class="sMeta">Completion Time: ${formatTime(elapsed)}</p>
+              <p class="sMeta">${formatTime(elapsed)} · ${st.completedMissions.length} / ${MISSIONS.length} missions</p>
+              ${nextM ? `<section class="nextLeg"><div class="sEyebrow">Next · ${nextM.location}</div>
+                <h3>${nextM.title}</h3><p>${nextM.desc}</p></section>` : ""}
               <div class="sRow">
-                ${nextM ? `<button class="sBtn primary" id="mcNext">Next: ${nextM.title}</button>` : ""}
+                ${nextM ? `<button class="sBtn primary" id="mcTrail">Travel from here</button><button class="sBtn" id="mcNext">Start nearby</button>` : ""}
                 <button class="sBtn" id="mcCh">Story Chapters</button>
                 <button class="sBtn ghost" id="mcKeep">Keep Exploring</button>
               </div>
             </div>`;
+          ov.querySelector("#mcTrail")?.addEventListener("click", () => startMission(nextM.id, {onTrail:true}));
           ov.querySelector("#mcNext")?.addEventListener("click", () => startMission(nextM.id));
           ov.querySelector("#mcCh").onclick = () => { closeStoryOverlay(); openChapters(); };
           ov.querySelector("#mcKeep").onclick = closeStoryOverlay;
-        }, 550);
+        }
       }
     } else {
       const nextObj = m.objectives.find((o) => !st.completedObjectives[m.id].includes(o.id));
       showToast("journal", "Objective Complete", nextObj ? "Next: " + nextObj.text : "");
+      st.checkpoint = { missionId: m.id, x: p.x, z: p.z, mode: p.mode, yaw: api.getYaw() };
       syncBeacons();
       save();
+      afterClue(m, obj);
     }
   }
 
@@ -1237,11 +1335,10 @@ export function createStoryEngine(api) {
     const st = p.story;
     const t = getTime();
 
-    if (isActive() && t - lastPlaytimeTick > 1) {
-      st.playtime = (st.playtime || 0) + (t - lastPlaytimeTick);
-      lastPlaytimeTick = t;
+    if (isActive() && !activeCutscene && !loading) {
+      st.playtime = (st.playtime || 0) + dt;
+      if (st.activeMissionId) st.missionSeconds = (st.missionSeconds || 0) + dt;
     }
-
     // Animate glowing objective beacons
     for (const b of beacons) {
       b.diam.rotation.y = t * 2.2;
@@ -1249,28 +1346,15 @@ export function createStoryEngine(api) {
     }
     if (devendraMesh && devendraMesh.visible && devendraMesh.pose) devendraMesh.pose(t, 0, false);
 
-    // Cutscene camera override (only when playing fallback 3D cutscene, not MP4 video overlay)
-    if (activeCutscene) {
-      if (activeCutscene.isVideo) return;
-      const u = (t - activeCutscene.start) / activeCutscene.dur;
-      if (u >= 1) return skipCutscene();
-      const [cx, cy, cz, lx, ly, lz] = activeCutscene.cam;
-      const cam = getCam();
-      cam.position.set(cx + Math.sin(u * 1.4) * 2.4, cy - u * 0.85, cz - u * 2.2);
-      cam.lookAt(lx, ly, lz);
-      return;
-    }
-
-    if (st.mode === "freeroam" || !st.activeMissionId || !isActive()) return;
+    if (activeCutscene || loading || p.vault || st.mode === "freeroam" || !st.activeMissionId || !isActive()) return;
     const m = missionById(st.activeMissionId);
-    if (!m) return;
-    const done = st.completedObjectives[m.id] || [];
-    const cur = m.objectives.find((o) => !done.includes(o.id));
+    const cur = currentObjective();
     if (!cur) return;
 
     // Note: Story objectives always win focus priority cleanly over ambient wandering villagers!
     const d = dist(p, cur);
-    const interactR = Math.max(cur.r || 4.0, cur.type === "talk" ? 5.2 : 4.2);
+    const interactR = cur.r || 4;
+    if (cur.homeOffset != null && (p.mode !== "foot" || Math.abs(p.z-api.homeZ) > 1.93 || Math.abs(p.x+29) > 2.32)) return;
     if ((cur.type === "reach" || cur.type === "discover") && d < cur.r) {
       if (!st.discoveredLocations.includes(cur.label)) st.discoveredLocations.push(cur.label);
       completeMissionObjective(m.id, cur.id);
@@ -1290,16 +1374,39 @@ export function createStoryEngine(api) {
     }
   }
 
+  // Called after the normal follow camera. Use the terrain height at each end of the shot.
+  function directCamera() {
+    if (!activeCutscene || activeCutscene.isVideo) return;
+    const u = Math.min(1, (getTime() - activeCutscene.start) / activeCutscene.dur);
+    if (u >= 1) return skipCutscene();
+    const [cx,cy,cz,lx,ly,lz] = activeCutscene.cam;
+    const camera = getCam();
+    const eased = u*u*(3-2*u);
+    if (activeCutscene.interior) {
+      camera.position.set(lx+.58-eased*.55, ly+.9, lz+1.38);
+      camera.lookAt(lx-.55-.23*eased, ly-.36, lz+.42);
+      return;
+    }
+    const x = cx + Math.sin(eased*1.5)*2.25, z = cz-eased*1.6;
+    camera.position.set(x, Math.max(cy, floor(x,z)+2.6) + 1.35*(1-eased), z);
+    camera.lookAt(lx, Math.max(ly, floor(lx,lz)+1.15), lz);
+  }
+
   function getActiveHudMission() {
     const p = ensure();
     const st = p.story;
     if (st.mode === "freeroam") return { title: "Free Roam", obj: "Explore Bharat · P Photo Mode · J Journal" };
-    if (!st.activeMissionId) return null;
+    if (!st.activeMissionId) {
+      const next = missions.find(m => !st.completedMissions.includes(m.id));
+      return next ? {title: "The Monsoon Trail", obj: "Open Story Chapters to begin " + next.title} :
+        {title: "Journey complete", obj: "Explore Bharat · J Journal"};
+    }
     const m = missionById(st.activeMissionId);
     if (!m) return null;
     const done = st.completedObjectives[m.id] || [];
     const cur = m.objectives.find((o) => !done.includes(o.id));
-    return { title: m.title, obj: cur ? cur.text : "Return to chapter menu" };
+    return { title: m.title, obj: cur ? cur.text : "Return to chapter menu", step: done.length+1, total: m.objectives.length,
+      chapter: chapterById(m.chapter).num, location: m.location, target: cur?.type === "journal" ? null : cur };
   }
 
   // ---- Story Chapters Screen ----
@@ -1349,7 +1456,9 @@ export function createStoryEngine(api) {
           }).join("")}
         </div>
       </div>`;
-    ov.querySelector("#chBack").onclick = () => { closeStoryOverlay(); returnToMenu(); };
+    const inGame = document.getElementById("cover").hidden;
+    if (inGame) ov.querySelector("#chBack").textContent = "← Return to journey";
+    ov.querySelector("#chBack").onclick = () => { closeStoryOverlay(); if (!inGame) returnToMenu(); };
     ov.querySelectorAll(".chCard:not(.locked)").forEach((card) => {
       card.onclick = () => openChapterMissions(card.dataset.ch);
     });
@@ -1423,15 +1532,8 @@ export function createStoryEngine(api) {
     const p = ensure();
     const st = p.story;
     st.journalUnread = false;
-    // Complete any pending "open journal" objective cleanly!
-    if (st.activeMissionId) {
-      const m = missionById(st.activeMissionId);
-      if (m) {
-        const done = st.completedObjectives[m.id] || [];
-        const cur = m.objectives.find((o) => !done.includes(o.id));
-        if (cur && cur.type === "journal") completeMissionObjective(m.id, cur.id);
-      }
-    }
+    const pending = currentObjective();
+    const reading = pending?.type === "journal" && tab === "story";
     const ov = getStoryOverlay();
     ov.hidden = false;
     ov.className = "storyModalMode";
@@ -1480,8 +1582,12 @@ export function createStoryEngine(api) {
         </div>
         <div class="jnTabs">${tabs.map(([id, label]) => `<button class="jnTab ${tab === id ? "on" : ""}" data-tab="${id}">${label}</button>`).join("")}</div>
         <div class="jnBody">${body}</div>
-        <div class="jnFoot"><button class="sBtn ghost" id="jnSide">Open Side Quests (10)</button><button class="sBtn" id="jnCh">Story Chapters</button></div>
+        <div class="jnFoot">${reading ? '<button class="sBtn primary" id="jnRead">' + (pending.id === "c5m1_combine" ? "Join the three fragments" : "Finish reading the letter") + '</button>' : ""}<button class="sBtn ghost" id="jnSide">Open Side Quests (10)</button><button class="sBtn" id="jnCh">Story Chapters</button></div>
       </div>`;
+    ov.querySelector("#jnRead")?.addEventListener("click", () => {
+      closeStoryOverlay();
+      completeMissionObjective(st.activeMissionId, pending.id);
+    });
     ov.querySelector("#jnClose").onclick = () => { closeStoryOverlay(); onJournalOpen?.(); };
     ov.querySelector("#jnSide").onclick = () => { closeStoryOverlay(); openSideQuests?.(); };
     ov.querySelector("#jnCh").onclick = () => { closeStoryOverlay(); openChapters(); };
@@ -1537,10 +1643,14 @@ export function createStoryEngine(api) {
     photoActive = !photoActive;
     const hud = document.getElementById("hud");
     let bar = document.getElementById("photoBar");
-    const cv = document.querySelector("canvas");
+    const cv = document.querySelector("body > canvas");
     if (photoActive) {
       close();
       closeStoryOverlay();
+      api.clearInput();
+      document.exitPointerLock?.();
+      photoBase = cv.style.filter;
+      photoFilterIdx = 0;
       if (hud) hud.hidden = true;
       if (!bar) {
         bar = document.createElement("div");
@@ -1549,24 +1659,35 @@ export function createStoryEngine(api) {
       }
       bar.hidden = false;
       const filters = ["Natural", "Vintage Sepia", "Monsoon Vivid", "Noir"];
-      bar.innerHTML = `<button id="phFilt">Filter: ${filters[photoFilterIdx]}</button><button id="phShot">Capture PNG</button><button id="phExit">Exit Photo Mode (P)</button>`;
+      bar.innerHTML = `<button id="phFilt">Filter: ${filters[photoFilterIdx]}</button><button id="phShot">Capture PNG</button><button id="phUltra" title="Tiled 7680 × 4320 direct render">8K PNG</button><button id="phExit">Exit Photo Mode (P)</button>`;
       bar.querySelector("#phFilt").onclick = (e) => {
         photoFilterIdx = (photoFilterIdx + 1) % filters.length;
-        const css = ["contrast(1.02) saturate(1.03)", "sepia(0.68) contrast(1.08)", "contrast(1.08) saturate(1.32)", "grayscale(1) contrast(1.2)"];
+        const css = [photoBase, "sepia(0.68) contrast(1.08)", "contrast(1.08) saturate(1.32)", "grayscale(1) contrast(1.2)"];
         if (cv) cv.style.filter = css[photoFilterIdx];
         e.target.textContent = "Filter: " + filters[photoFilterIdx];
       };
-      bar.querySelector("#phShot").onclick = () => {
-        const a = document.createElement("a");
-        a.download = "monsoon-trail-photo.png";
-        a.href = cv.toDataURL("image/png");
-        a.click();
-      };
+      for (const id of ["phShot","phUltra"]) {
+        const btn = bar.querySelector("#"+id);
+        btn.onclick = async () => {
+          const text = btn.textContent;
+          bar.querySelectorAll("button").forEach(b=>b.disabled=true);
+          try {
+            await api.takePhoto(id==="phUltra", i=>btn.textContent="Rendering "+i+"/16");
+            btn.textContent=text;
+          } catch (error) {
+            console.warn(error);
+            btn.textContent="Capture failed · Retry";
+          } finally {
+            bar.querySelectorAll("button").forEach(b=>b.disabled=false);
+          }
+        };
+      }
       bar.querySelector("#phExit").onclick = togglePhotoMode;
     } else {
       if (bar) bar.hidden = true;
       if (hud && isActive()) hud.hidden = false;
-      if (cv) cv.style.filter = "contrast(1.02) saturate(1.03)";
+      if (cv) cv.style.filter = photoBase;
+      close();
     }
   }
 
@@ -1598,6 +1719,10 @@ export function createStoryEngine(api) {
     openPuzzle,
     togglePhotoMode,
     skipCutscene,
+    directCamera,
+    currentObjective,
+    isLoading: () => loading,
+    isVideo: () => !!activeCutscene?.isVideo,
     isCutsceneActive: () => !!activeCutscene,
     isOverlayOpen: () => { const ov = document.getElementById("storyUI"); return !!(ov && !ov.hidden); },
     closeOverlay: closeStoryOverlay,
@@ -1610,7 +1735,7 @@ export function createStoryEngine(api) {
     restartCheckpoint: () => {
       const p = ensure();
       const cp = p.story.checkpoint;
-      if (cp?.missionId) startMission(cp.missionId, { replay: false });
+      if (cp?.missionId && cp.missionId === p.story.activeMissionId) startMission(cp.missionId, { restart: true });
       else say("No checkpoint saved yet");
     },
     isPhotoMode: () => photoActive,

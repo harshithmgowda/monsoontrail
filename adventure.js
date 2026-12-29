@@ -6,12 +6,12 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
 import { createExpansion, extraCamps, extraLanes, extraSeaLanes } from "./systems/expansion.js";
 import { createStoryEngine, validateStory } from "./systems/story.js";
-let pipeline, contactPass, aa, sharpPass;
+let pipeline, contactPass, aa, sharpPass, largeFrame = false, capturing = false;
 let expansion, storyEngine, saveKey = "trail1", houseRoofs = [], fallMist = [], fallRainbow = null, boatSpeed = 0, boatYawVel = 0, horseSpeed = 0, horseBank = 0, horseTurnVel = 0, hitStop = 0, mouseDown = false, blocking = false, dodgeTimer = 0, dodgeAng = 0, shieldMesh, rippleRing, boatWake, splashTick = 0;
 const LOAD_TIPS = [
   "Hold Right Click to aim precisely (ADS) — headshots deal critical damage with the bow.",
   "Hold X or B to raise your brass-rimmed dhal shield and block 75% of incoming damage.",
-  "Press J to open all 10 Story Missions across Malabar Coast, Sahyadri, and Vijayanagara.",
+  "Press J to review 18 story missions across Malabar Coast, Sahyadri, and Vijayanagara.",
   "Steer boats with W/S thrust & reverse and A/D rudder — press E near piers to dock.",
   "Ride straight east along the Royal Highway through Agricultural Village to the Royal Palace.",
 ];
@@ -48,7 +48,7 @@ function setLoad(pct, text) {
   }
 }
 function present() {
-  if (prefs.grade !== 2) return renderer.render(scene, cam);
+  if (prefs.grade !== 2 || largeFrame) return renderer.render(scene, cam);
   if (!pipeline) {
     pipeline = new EffectComposer(renderer);
     for (let rt of [pipeline.renderTarget1, pipeline.renderTarget2]) {
@@ -65,6 +65,7 @@ function present() {
         proj: { value: new T.Matrix4() },
         sunDirView: { value: new T.Vector3(0.4, 0.7, 0.5) },
         rainWet: { value: 0.35 },
+        viewUp: { value: new T.Vector3() },
         ssrOn: { value: 1.0 },
         time: { value: 0 },
         pixel: { value: new T.Vector2() },
@@ -74,7 +75,7 @@ function present() {
       varying vec2 uv0;
       uniform sampler2D tDiffuse,zTex;
       uniform mat4 invProj,proj;
-      uniform vec3 sunDirView;
+      uniform vec3 sunDirView, viewUp;
       uniform float rainWet,ssrOn,time;
       uniform vec2 pixel;
       vec3 pointAt(vec2 uv){
@@ -130,7 +131,7 @@ function present() {
             vec3 vDir=normalize(-p);
             float ndotv=max(0.,dot(n,vDir));
             float fresnel=pow(1.-ndotv,3.2);
-            float flatUp=smoothstep(.45,.86,n.y);
+            float flatUp=smoothstep(.55,.94,dot(n,viewUp));
             float reflMask=clamp(fresnel*flatUp*rainWet*1.15,0.,.42)*distFade;
             if(reflMask>.015){
               vec3 rDir=reflect(-vDir,n);
@@ -146,7 +147,7 @@ function present() {
                 vec3 hp=pointAt(ruv);
                 float diff=hp.z-rp.z;
                 if(diff>.01 && diff<1.65){
-                  float edge=smoothstep(.02,.14,ruv.x)*smoothstep(.98,.86,ruv.x)*smoothstep(.02,.14,ruv.y)*smoothstep(.98,.86,ruv.y);
+                  float edge=smoothstep(.02,.14,ruv.x)*(1.-smoothstep(.86,.98,ruv.x))*smoothstep(.02,.14,ruv.y)*(1.-smoothstep(.86,.98,ruv.y));
                   reflCol=texture2D(tDiffuse,ruv).rgb;
                   hit=edge;
                   break;
@@ -158,15 +159,17 @@ function present() {
         }
         float y=dot(c,vec3(.2126,.7152,.0722));
         // True cinema linear HDR vibrancy (removes legacy 24% desaturation wash!)
-        c=mix(vec3(y),c,1.06);
+        // Boost muted midtones but preserve vivid red cloth and specular highlights.
+        float chroma=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));
+        c=mix(vec3(y),c,1.+.14*(1.-smoothstep(.03,.45,chroma)));
         // Subtle filmic shadow-to-highlight color split (cool teal shadows vs warm amber sunlight)
-        c*=mix(vec3(.90,.95,1.06),vec3(1.07,.99,.89),smoothstep(.03,.52,y));
+        c*=mix(vec3(.92,.98,1.045),vec3(1.045,1.01,.94),smoothstep(.035,.72,y));
         // Gentle cinema S-curve contrast without crushing foliage or temple relief
         c=max(vec3(0.),c);
-        c=mix(c,c*c*(3.-2.*clamp(c,0.,1.)),.10);
+        c=mix(c,c*c*(3.-2.*clamp(c,0.,1.)),.11*(1.-smoothstep(.68,1.,y)));
         // Subtle temporal film grain / dither to eliminate 8-bit sky & fog banding
         float gn=fract(sin(dot(gl_FragCoord.xy+fract(time*.37)*97.1,vec2(12.9898,78.233)))*43758.5453)-.5;
-        c+=gn*.0048;
+        c+=gn*.0012*smoothstep(.002,.10,y);
         gl_FragColor=vec4(c,1.);
       }`,
     });
@@ -215,6 +218,8 @@ function present() {
     });
     pipeline.addPass(sharpPass);
   }
+  cam.updateMatrixWorld();
+  contactPass.uniforms.viewUp.value.set(0,1,0).transformDirection(cam.matrixWorldInverse);
   let buf = pipeline.readBuffer;
   contactPass.uniforms.zTex.value = buf.depthTexture;
   contactPass.uniforms.invProj.value.copy(cam.projectionMatrixInverse);
@@ -227,7 +232,7 @@ function present() {
       .transformDirection(cam.matrixWorldInverse);
   }
   contactPass.uniforms.rainWet.value =
-    typeof rainfall === "number" ? Math.min(1, Math.max(0.32, 0.34 + rainfall * 0.66)) : 0.34;
+    typeof rainfall === "number" ? Math.min(1, .115 + rainfall * .885) : 0.34;
   contactPass.uniforms.ssrOn.value = (prefs.ssr ?? quality >= 1) ? 1.0 : 0.0;
   contactPass.uniforms.time.value = typeof time === "number" ? time : 0;
   contactPass.uniforms.pixel.value.set(1 / buf.width, 1 / buf.height);
@@ -287,7 +292,7 @@ async function landscape() {
       map: out[0],
       normalMap: out[1],
       roughnessMap: out[2],
-      aoMap: out[2],
+      // The architecture roughness files are single-channel, not occlusion maps.
     };
   };
   [archTex.roof, archTex.plaster, archTex.stone, archTex.wood] =
@@ -401,6 +406,7 @@ function fieldwork() {
     r = () => (s = (s * 16807) % 2147483647) / 2147483647;
   function scatterOne(id, x, z, h) {
     let o = new T.Object3D();
+    if (id !== 2 && villages.some(v=>abs(v.x-x)<3.1 && abs(v.z-z)<2.8)) return;
     o.position.set(x, height(x, z) - (id === 0 ? 0.17 * h : 0.04), z);
     o.scale.setScalar(h);
     o.rotation.y = r() * 6.28;
@@ -464,7 +470,10 @@ function fieldwork() {
     list.forEach((v, i) => inst.setMatrixAt(i, v));
     inst.computeBoundingSphere();
     inst.receiveShadow = true;
-    inst.castShadow = id === 0 || (id === 2 && !isTreeLeaf);
+    inst.castShadow = id !== 1;
+    if (isTreeLeaf) inst.customDepthMaterial = new T.MeshDepthMaterial({
+      depthPacking:T.RGBADepthPacking, map:leafTex, alphaTest:.48, side:T.DoubleSide
+    });
     scene.add(inst);
     realPlots.push({ inst, id, n: list.length });
   }
@@ -523,6 +532,15 @@ function fieldwork() {
     distortionScale: 1.12,
     fog: true,
   });
+  // Deeper absorption on long sight lines. Keep the planar reflection and the sun glint.
+  tidal.material.fragmentShader = tidal.material.fragmentShader
+    .replace("vec3 outgoingLight = albedo;",`
+      float haze = smoothstep(120.,510.,distance);
+      vec3 body = waterColor*(.68+.4*max(0.,surfaceNormal.y)) + .10*diffuseLight;
+      vec3 glint = reflectionSample*specularLight;
+      vec3 outgoingLight = mix(body*getShadowMask(),
+        reflectionSample*vec3(.48,.71,.82) + glint,.16+.74*reflectance);
+      outgoingLight = mix(outgoingLight, albedo, haze*.56);`);
   tidal.rotation.x = -PI / 2;
   scene.add(tidal);
   // Extra lush foliage crowns on the hero island_tree_01 trunks so canopy reads full against the sky
@@ -582,7 +600,7 @@ function fieldwork() {
 }
 function detailTick() {
   wetWind.value = time;
-  scene.environmentIntensity = (0.78 - 0.30 * night) * (1 - 0.28 * cloud);
+  scene.environmentIntensity = (0.56 - 0.26 * night) * (1 - 0.28 * cloud);
   tidal.visible =
     prefs.reflections !== false && abs(hero.position.y) < 14 && !p.vault;
   water.visible = !tidal.visible && !p.vault;
@@ -596,7 +614,7 @@ function detailTick() {
     .copy(sun.color)
     .multiplyScalar(clamp(1.85 - night * 1.25 - cloud * 0.65, 0.22, 1.95));
   tidal.material.uniforms.waterColor.value
-    .set(0x072d33)
+    .set(0x0b5356)
     .lerp(new T.Color(0x041222), night);
   for (let { inst, id, n } of realPlots) {
     let d =
@@ -710,8 +728,7 @@ const [meadow, dirt, granite, linen] = sheets(groundURL, [
   [0, 0.505, 0.496, 0.495],
   [0.505, 0.505, 0.495, 0.495],
 ]);
-const [frond, crown, reed, fern] = sheets(treeURL, [
-  [0.06, 0, 0.39, 0.536],
+const [crown, reed, fern] = sheets(treeURL, [
   [0.455, 0, 0.545, 0.51],
   [0, 0.54, 0.48, 0.46],
   [0.48, 0.54, 0.52, 0.46],
@@ -737,12 +754,7 @@ function groundMat() {
     s.uniforms.cliffPacked = { value: textures[8] };
     s.uniforms.wet = wetSurface;
     s.uniforms.waveT = wetWind;
-    s.fragmentShader =
-      "uniform float wet,waveT;\n" +
-      s.fragmentShader.replace(
-        "#include <roughnessmap_fragment>",
-        "#include <roughnessmap_fragment>\n roughnessFactor=mix(1.,.31,wet);",
-      );
+    s.fragmentShader = "uniform float wet,waveT;\n" + s.fragmentShader;
     s.fragmentShader =
       "uniform sampler2D dirt,mudNormal,mudARM,cliff,cliffNormal,cliffPacked;\n" +
       s.fragmentShader
@@ -750,7 +762,10 @@ function groundMat() {
           "#include <map_fragment>",
           `
 vec2 uv=vMapUv*vec2(68.,48.);
-vec3 soil=texture2D(dirt,uv).rgb;
+// Sample the same survey at two scales to break up obvious terrain repetition.
+float patchiness = smoothstep(.14,.86,texture2D(mudARM,vWPos.xz*.042).r);
+vec2 detailUV = mat2(.8,-.6,.6,.8)*uv*2.63;
+vec3 soil=mix(texture2D(dirt,uv).rgb,texture2D(dirt,detailUV).rgb,.22*patchiness);
 vec3 grass=texture2D(map,uv*.83).rgb;
 float path=smoothstep(.05,.88,vColor.r+soil.r*.38-.11);
 vec3 arm=mix(texture2D(roughnessMap,uv*.83).rgb,texture2D(mudARM,uv).rgb,path);
@@ -771,13 +786,13 @@ float microB=sin(wp.x*43.1-wp.y*37.7)*cos(wp.x*29.3+wp.y*41.2);
 float microGrain=0.92+0.055*microA+0.032*microB;
 float pool=texture2D(mudARM,wp*.059).r*.55+texture2D(mudARM,wp*.19).g*.45;
 float pockets=path*smoothstep(.64,.91,pool)*smoothstep(.94,.999,vWNorm.y);
-float wetEdge=max(max(wet*(.50+.50*pockets),shore*.98),pockets*.76);
-vec3 grassCol=grass*vec3(.78,.90,.66)*macro*microGrain;
-vec3 soilCol=soil*vec3(1.04,1.02,.96)*macro*microGrain;
+float wetEdge=max(max(wet*(.54+.46*pockets),shore*.88),pockets*.34);
+vec3 grassCol=grass*mix(vec3(.77,.85,.53),vec3(.63,.99,.59),patchiness)*macro*microGrain;
+vec3 soilCol=soil*vec3(1.12,1.045,.97)*macro*microGrain;
 vec3 rockCol=mineral*(.62+detail*2.55)*vec3(.92,.87,.80)*(0.90+0.12*sin(vWPos.y*6.2+microA*1.5));
 vec3 baseCol=mix(grassCol,soilCol,path);
 baseCol=mix(baseCol,rockCol,steep*.86);
-vec3 sandCol=vec3(.78,.65,.46)*(.70+.54*soil.r)*microGrain;
+vec3 sandCol=vec3(.53,.405,.265)*(.59+.78*soil.r+.26*detail.g)*microGrain;
 baseCol=mix(baseCol,sandCol,vColor.b);
 // Animated lapping coastal surf foam hugging shoreline elevation
 float surfWave=0.05+0.055*sin(wp.x*1.15+waveT*1.85+sin(wp.y*0.9)*1.3);
@@ -808,6 +823,45 @@ diffuseColor.rgb=mix(baseCol*vColor.g*(1.-wetEdge*.46)*(.58+.42*arm.r),vec3(.92,
   };
   return m;
 }
+// Curved leaflets share one mesh per palm cluster. Instance scale controls the sweep.
+function palmFrond() {
+  const xyz=[], rgb=[], indices=[];
+  const matrixPoint = (x,y,z,light)=>{
+    xyz.push(x,y,z);
+    rgb.push(.21*light,.31*light,.065*light);
+    return xyz.length/3-1;
+  };
+  const rib = u => sin(u*3.07)*.65-u*.55;
+  function strip(l,r,f,g){ indices.push(l,r,f,r,g,f); }
+  for(let j=0;j<36;j++) {
+    const u=j/36,v=(j+1)/36;
+    let k=matrixPoint(-.013,rib(u),u*4.2,1.65);
+    matrixPoint(.013,rib(u),u*4.2,1.55);
+    matrixPoint(-.013,rib(v),v*4.2,1.5);
+    matrixPoint(.013,rib(v),v*4.2,1.4);
+    strip(k,k+1,k+2,k+3);
+    if(j<3)continue;
+    for(const side of [-1,1]){
+      const span=Math.pow(sin(PI*u),.55)*(.41+.044*sin(42*j+side));
+      const tip=.65+u*.22;
+      const tint=.8+.24*sin(j*17.5+side);
+      const a=matrixPoint(0,rib(u),u*4.2,tint);
+      matrixPoint(0,rib(v),v*4.2,tint);
+      matrixPoint(span*.64*side,rib(u)-span*.06,u*4.2+tip*.21,tint*1.27);
+      matrixPoint(span*.66*side,rib(u)-span*.08,v*4.2+tip*.22,tint*1.17);
+      matrixPoint(span*side,rib(u)-span*(.56+.17*cos(j)),u*4.2+tip*.58,tint*.84);
+      strip(a,a+1,a+2,a+3);
+      indices.push(a+2,a+3,a+4);
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute("position",new T.Float32BufferAttribute(xyz,3));
+  geo.setAttribute("color",new T.Float32BufferAttribute(rgb,3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function scatter(fixed, block) {
   const sets = [[], [], [], []];
   function plant(i, x, y, z, w, h, a) {
@@ -873,28 +927,19 @@ function scatter(fixed, block) {
     if (road(x, z) < 1.9 || abs(x - 37) < 5 || (x > 70 && abs(z) < 6)) continue;
     let f = R() < 0.21,
       h = f ? 0.53 + R() : 0.24 + R() * 0.34;
+    if (villages.some(v=>abs(v.x-x)<3.15 && abs(v.z-z)<2.85)) continue;
     for (let k = 0; k < 2; k++)
       plant(f ? 3 : 2, x, height(x, z) - 0.065, z, h * 1.6, h, k * 1.57 + i);
   }
   sets.forEach((arr, i) => {
-    let geom = new T.PlaneGeometry(1, 1, 1, i ? 1 : 7).translate(
-        0,
-        i === 1 ? 0 : 0.5,
-        0,
-      ),
-      a = geom.attributes.position;
-    if (!i)
-      for (let j = 0; j < a.count; j++) {
-        let u = a.getY(j);
-        a.setXYZ(j, a.getX(j), sin(u * 3.4) - u * 0.58, u * 4.7);
-      }
-    geom.computeVertexNormals();
+    let geom = i ? new T.PlaneGeometry(1,1).translate(0,i===1 ? 0 : .5,0) : palmFrond();
     let mat = new T.MeshStandardMaterial({
-      map: [frond, crown, reed, fern][i],
+      map: [null, crown, reed, fern][i],
+      vertexColors: !i,
       side: T.DoubleSide,
       alphaTest: 0.41,
       roughness: 1,
-      color: i === 2 ? 0xb5a873 : 0xced49c,
+      color: i === 2 ? 0xb5a873 : i ? 0xced49c : 0xedf4c9,
     });
     mat.onBeforeCompile = (s) => {
       s.fragmentShader = s.fragmentShader.replace(
@@ -916,7 +961,11 @@ function scatter(fixed, block) {
       ] ??= []).push(m);
     for (let list of Object.values(bins)) {
       let inst = new T.InstancedMesh(geom, mat, list.length);
-      list.forEach((m, j) => inst.setMatrixAt(j, m));
+      list.forEach((m, j) => {
+        if (!i) m.multiply(new T.Matrix4().makeRotationX(.15*sin(j*2.14)));
+        inst.setMatrixAt(j, m);
+      });
+      inst.receiveShadow = true;
       scene.add(inst);
       inst.castShadow = i < 2;
       inst.computeBoundingSphere();
@@ -1185,7 +1234,7 @@ function terrainChart() {
     for (let i = 0; i < 1000; i++) {
       const x = i / 4 - 110;
       const y = height(x, z);
-      const slope = clamp((y - height(x + 0.75, z + 0.75)) * 1.9, -10, 10);
+      const slope = clamp((y - height(x + 0.75, z + 0.75)) * 32, -46, 43);
       const stain =
         Math.sin(x * 0.045) * Math.cos(z * 0.041) * 5 +
         Math.sin((x + z) * 0.11) * 2.5 +
@@ -1193,17 +1242,18 @@ function terrainChart() {
       let r, g, b;
       if (y <= 0) {
         const wave = abs(y) < 1.0 || (abs(y) > 2.2 && abs(y) < 2.65) || (abs(y) > 4.2 && abs(y) < 4.55);
-        r = wave ? 92 : 55;
-        g = wave ? 117 : 79;
-        b = wave ? 120 : 84;
+        r = (wave ? 71 : 36) + stain;
+        g = (wave ? 115 : 80) + stain;
+        b = (wave ? 117 : 87) + stain;
       } else if (y < 0.7) {
         r = 62; g = 41; b = 24;
       } else {
         const e = clamp(y / 65, 0, 1);
         const shade = slope + stain;
-        r = clamp(222 - e * 44 + shade, 128, 236);
-        g = clamp(202 - e * 52 + shade * 0.9, 108, 220);
-        b = clamp(156 - e * 54 + shade * 0.7, 74, 182);
+        const green = clamp((y-1.8)/6,0,1);
+        r = 222 - green*62 + shade;
+        g = 201 - green*37 + shade;
+        b = 150 - green*44 + shade*.78;
         if (y > 2.5 && (y % 4) < 0.28) {
           r *= 0.78; g *= 0.74; b *= 0.68;
         }
@@ -1494,10 +1544,20 @@ function updateRadar(goal, dt, moving, fast) {
 function atlas() {
   panel(
     "Atlas of Bharat",
-    '<canvas id="atlas" width="1250" height="850"></canvas><div class="legend">▲ You　 ◆ Story　 ✦ Expedition　 ● Mount / boat　 ✕ Pin</div><div class="row" id="mapbar"></div><small>Drag to pan · Scroll to zoom · Click to set a waypoint</small>',
+    `<div class="mapGuide"><small>The Monsoon Trail</small><h2>Atlas of Bharat</h2>
+      <section><small id="mapKind"></small><h3 id="mapName"></h3><p id="mapTask"></p>
+        <strong id="mapDistance"></strong></section>
+      <div class="cartKey"><span>▲ &nbsp; Veer</span><span>◆ &nbsp; Mission</span><span>✕ &nbsp; Waypoint</span><span>◇ &nbsp; Settlement</span><span>✦ &nbsp; Landmark</span><span>● &nbsp; Transport</span></div>
+      <div id="mapbar"></div>
+      <p class="mapHelp">Drag to pan · Scroll to zoom<br>Click the map to mark a place.</p></div>
+      <div class="mapFrame"><canvas id="atlas" width="1250" height="850" aria-label="World map"></canvas>
+      <div id="zoomKeys"></div></div>`,
     null,
   );
   $("veil").className = "atlas";
+  document.querySelector("article > h2").remove();
+  const current = storyEngine.getActiveHudMission();
+  const mission = goalNow();
   let c = $("atlas"),
     a = c.getContext("2d");
   chart ??= terrainChart();
@@ -1506,34 +1566,38 @@ function atlas() {
     k = 5,
     down;
   function draw() {
-    x = k < 0.313 ? 0 : clamp(x, -2000 + 625 / k, 2000 - 625 / k);
-    z = clamp(z, -2000 + 425 / k, 2000 - 425 / k);
-    a.setTransform(k, 0, 0, k, 625 - x * k, 425 - z * k);
+    const w = clamp(Math.round(850*c.clientWidth / Math.max(1,c.clientHeight)), 320, 3300);
+    if (c.width !== w) c.width = w;
+    x = w/k > 4000 ? 0 : clamp(x, -2000 + w/2/k, 2000 - w/2/k);
+    z = k < .2125 ? 0 : clamp(z, -2000 + 425 / k, 2000 - 425 / k);
+    a.setTransform(k, 0, 0, k, w/2 - x * k, 425 - z * k);
     // RDR2-inspired antique sepia-parchment map canvas
-    a.fillStyle = "#374f54";
-    a.fillRect(-3300, -3000, 6600, 6000);
+    a.fillStyle = "#244f55";
+    a.fillRect(-16000, -16000, 32000, 32000);
     country ??= worldChart();
     a.drawImage(country, -2000, -2000, 4000, 4000);
     a.drawImage(chart, -110, -85, 250, 170);
-    // Subtle seamless sepia fog-of-war tint over unexplored regions (no cell seam overlap!)
-    a.fillStyle = "rgba(38,26,15,0.40)";
-    for (let i = -16; i < 16; i++)
-      for (let j = -16; j < 16; j++)
-        if (!p.explored[i + "," + j])
-          a.fillRect(i * 125, j * 125, 125.5, 125.5);
+    // Reveal the explored cells with soft edges.
     a.save();
     a.resetTransform();
-    // Warm parchment vignette + ornate RDR2 double-ruled ink border
-    const mv = a.createRadialGradient(625, 425, 300, 625, 425, 760);
-    mv.addColorStop(0, "rgba(218,192,140,0.03)");
-    mv.addColorStop(0.75, "rgba(38,24,14,0.22)");
-    mv.addColorStop(1, "rgba(18,11,7,0.68)");
+    a.filter="blur(16px)";
+    a.fillStyle = "rgba(23,28,16,0.17)";
+    a.beginPath();
+    for (let i = -16; i < 16; i++)
+      for (let j = -16; j < 16; j++)
+        if (!p.explored[i + "," + j] && abs((i+.5)*125-x) < w/(2*k)+125 && abs((j+.5)*125-z) < 425/k+125) a.rect((i*125-x)*k+w/2,(j*125-z)*k+425,125*k,125*k);
+    a.fill();
+    a.filter = "none";
+    const mv = a.createRadialGradient(w/2,425,250,w/2,425,hypot(w/2,425));
+    mv.addColorStop(0,"#fff2b900");
+    mv.addColorStop(1,"#17120791");
     a.fillStyle = mv;
-    a.fillRect(0, 0, 1250, 850);
-    a.strokeStyle = "#c9a058aa"; a.lineWidth = 3; a.strokeRect(14, 14, 1222, 822);
-    a.strokeStyle = "#3b2312cc"; a.lineWidth = 1.5; a.strokeRect(21, 21, 1208, 808);
+    a.fillRect(0,0,w,850);
+    a.strokeStyle = "#e6c78daa"; a.lineWidth = 2; a.strokeRect(10, 10, w-20, 830);
+    a.strokeStyle = "#432b1a9a"; a.lineWidth = 1; a.strokeRect(16,16,w-32,818);
     // Subtle antique compass rose in top-left corner
-    a.translate(78, 78);
+    a.translate(78,78);
+    a.fillStyle="#082120db";a.beginPath();a.arc(0,0,54,0,2*PI);a.fill();
     a.strokeStyle = "#f2dfb0cc"; a.fillStyle = "#f2dfb0cc"; a.lineWidth = 1.4;
     a.beginPath(); a.arc(0, 0, 32, 0, PI * 2); a.stroke();
     a.beginPath(); a.arc(0, 0, 26, 0, PI * 2); a.stroke();
@@ -1597,97 +1661,84 @@ function atlas() {
       }
     }
     a.setLineDash([]);
-    // Draw live RDR2 iconic GPS route: deep crimson for custom waypoint pin, antique gold for story!
-    const routeGoal = pin || goalNow();
+    const routeGoal = pin || mission;
+    $("mapKind").textContent = pin ? "Custom waypoint" : mission ? "Active route" : "Field journal";
+    $("mapName").textContent = pin ? pin.name || "Marked point" : mission?.label || mission?.name || current.title;
+    $("mapTask").textContent = pin ? "Tracking your pin. Select Track mission to return to the story." : current.obj;
+    $("mapDistance").textContent = "";
     if (routeGoal) {
-      const pts = pathTo(p, routeGoal);
-      let rDist = dist(p, pts[0] || routeGoal);
-      for (let qi = 1; qi < pts.length; qi++)
-        rDist += dist(pts[qi - 1], pts[qi]);
-      a.beginPath();
-      a.moveTo(p.x, p.z);
-      for (let q of pts) a.lineTo(q.x, q.z);
-      a.lineJoin = "round";
-      a.lineCap = "round";
-      a.strokeStyle = "#220a07";
-      a.lineWidth = 8.4 / k;
-      a.stroke();
-      a.strokeStyle = pin ? "#c8231d" : "#e3a62e";
-      a.lineWidth = 4.6 / k;
-      a.stroke();
-      a.restore();
-      a.save();
-      a.resetTransform();
-      a.font = "bold 20px Georgia";
-      a.fillStyle = pin ? "#ff8a75" : "#ffe088";
-      a.textAlign = "right";
-      a.fillText(
-        "Route · " +
-          (rDist > 999
-            ? (rDist / 1000).toFixed(2) + " km"
-            : Math.round(rDist) + " m"),
-        1206,
-        52,
-      );
+      const pts = pathTo(p,routeGoal);
+      let previous = p, meters = 0;
+      a.beginPath(); a.moveTo(p.x,p.z);
+      for (const q of pts) {
+        a.lineTo(q.x,q.z);
+        meters += dist(previous,q); previous = q;
+      }
+      a.lineJoin = a.lineCap = "round";
+      a.lineWidth = 8/k; a.strokeStyle = "#2c160c"; a.stroke();
+      a.lineWidth = 4.6/k; a.strokeStyle = pin ? "#e5462b" : "#ffc545"; a.stroke();
+      $("mapDistance").textContent = (meters > 999 ? (meters/1000).toFixed(2)+" km" : Math.round(meters)+" m")+"  ·  Estimated route";
     }
     a.restore();
-    // Classic uppercase serif regional cartography headers (RDR2 atlas feel!)
-    if (k < 0.9) {
-      label("ARABIAN SEA", -920, -140, 17, "#d9e6e6", true, "rgba(22,36,40,0.75)");
-      label("SAHYADRI", 560, -1060, 15, "#2c1a0e", true, "rgba(243,226,183,0.78)");
-      label("VIJAYANAGARA", 840, 390, 16, "#2c1a0e", true, "rgba(243,226,183,0.78)");
-      if (k < 0.55)
-        label("ROYAL HIGHWAY", 560, 74, 10, "#3f2410", true, "rgba(243,226,183,0.76)");
+    const used = [[12,12,139,139],[w-94,684,w,850]];
+    function reserve(u,v,dx,dy){
+      const X=w/2+(u-x)*k,Y=425+(v-z)*k;
+      if (X+dx<0 || X-dx>w || Y+dy<0 || Y-dy>850) return;
+      used.push([X-dx,Y-dy,X+dx,Y+dy]);
     }
-    if (k >= 1.9)
-      for (let [u, v, t] of [
-        [-74, 36, "Arabian Sea"],
-        [-23, -33, "MALABAR"],
-        [9, 32, "SAHYADRI"],
-        [92, -32, "VIJAYANAGARA"],
-        [93, 10, "Royal temple"],
-        [27, -20, "Falls"],
-        [37, 7, "King’s Bridge"],
-        [-69, 9, "Tide Isle"],
-        [-22, 10, "Port market"],
-        [40, 56, "South crossing"],
-      ])
-        label(t, u, v, 19);
-    for (let [i, t] of [
-      ...sites,
-      ...targets.map((t, i) => (i === p.step ? goalNow() : t)),
-    ].entries()) {
-      let main = i >= 6;
-      if (k < 1.9 && t !== goalNow()) continue;
-      label(
-        main ? "◆" : "✦",
-        t.x,
-        t.z + 6 / k,
-        main && t !== goalNow() ? 15 : 29,
-        main ? (t === goalNow() ? "#b03310" : "#584332") : "#134945",
-      );
-      if (!main || k > 8 || t === goalNow())
-        label(t.name, t.x, t.z - 14 / k, 17);
-    }
-    for (let a2 of camps.slice(8)) {
-      label(
-        p.visited.includes(a2.id) ? "◆" : "◇",
-        a2.x,
-        a2.z,
-        24,
-        p.visited.includes(a2.id) ? "#1f6e5c" : "#b8431e",
-      );
-      const majorHubs = [8, 9, 10, 11, 13, 14, 15, 17, 18, 19, 20, 26, 27, 28, 30];
-      if (k >= 0.85 || majorHubs.includes(a2.id)) {
-        const yOff = a2.id === 26 ? 26 : a2.id === 27 ? -24 : a2.id === 28 ? 26 : -18;
-        label(a2.name, a2.x, a2.z + yOff / k, k < 1 ? 14 : 17);
+    function place(name,u,v,size=19,ink="#311909",paper="#f7e7b8",gap=20){
+      a.save();a.resetTransform();a.font="bold "+size+"px Georgia";
+      const half=a.measureText(name).width/2+6;
+      const X=w/2+(u-x)*k, Y=425+(v-z)*k;
+      for(const dy of [-gap,gap, -gap-19,gap+19]){
+        const t=Y+dy-size*.55, b=Y+dy+size*.55;
+        if (X-half<20 || X+half>w-20 || t<20 || b>828 ||
+          used.some(([l,top,r,bot])=>X-half<r && X+half>l && t<bot && b>top)) continue;
+        used.push([X-half,t,X+half,b]);
+        a.fillStyle=paper; a.beginPath();a.roundRect(X-half,t,2*half,b-t,3);a.fill();
+        a.fillStyle=ink; a.textAlign="center";a.fillText(name,X,Y+dy+size*.34);break;
       }
+      a.restore();
+    }
+    reserve(p.x,p.z,17,18);
+    if (mission) reserve(mission.x,mission.z,15,15);
+    if (pin) reserve(pin.x,pin.z,15,15);
+    if (mission) place(mission.label || mission.name, mission.x,mission.z,22,"#ffdc78","#241909f5",33);
+    if (pin) place(pin.name || "Waypoint",pin.x,pin.z,20,"#ffddd0","#702e21",31);
+    const points = [];
+    for(const loc of camps.slice(8)){
+      if (k<.72 && ![8,9,10,11,13,14,15,17,18,19,20,26,27,28,30].includes(loc.id)) continue;
+      points.push([loc,p.visited.includes(loc.id)?"◆":"◇","#184937"]);
+    }
+    if(k>1.65){
+      for(const loc of sites) points.push([loc,"✦","#16544a"]);
+      for(const [u,v,name] of [[93,0,"Royal temple"],[36.8,-17,"Falls"],[37,0,"King’s Bridge"],[-69,0,"Tide Isle"],[-23,0,"Port market"],[37,48,"South crossing"]])
+        points.push([{x:u,z:v,name},"✦","#70471b"]);
+    }
+    for(const [loc,symbol,color] of points){
+      if (mission && hypot(loc.x-mission.x,loc.z-mission.z)*k<23) continue;
+      label(symbol,loc.x,loc.z+7/k,23,color);
+      reserve(loc.x,loc.z,10,11);
+    }
+    for(const [loc] of points) {
+      if (mission && hypot(loc.x-mission.x,loc.z-mission.z)*k<23) continue;
+      place(loc.name,loc.x,loc.z,k<1?17:19,"#291d0b","#fbeac5d9",24);
+    }
+    if(k<1){
+      label("ARABIAN SEA",-1220,-636,18,"#c3dfde",true,"#102c30aa");
+      place("SAHYADRI",560,-1060,20,"#2e2718","#fff2c983");
+      place("VIJAYANAGARA",890,530,20,"#2e2718","#fff2c983");
+    } else if(k<8) {
+      label("Arabian Sea",-82,35,20,"#d9f4ef",true,"#143235bb");
+      place("MALABAR",-24,-33,20,"#3b2815","#fef1d582");
+      place("SAHYADRI",9,32,20,"#3b2815","#fef1d582");
+      place("VIJAYANAGARA",92,-32,20,"#3b2815","#fef1d582");
     }
     for (let [i, t] of [p.horse, p.boat].entries()) {
       label("●", t.x, t.z, 24, "#186893");
-      if (k >= 8) label(i ? "Boat" : "Horse", t.x, t.z + 20 / k);
+      if (k >= 7) place(i ? "Boat" : "Horse", t.x, t.z);
     }
-    if (expansion) {
+    if (expansion && k >= 2.4) {
       const mk = expansion.getMapMarkers();
       for (const b of mk.boats) label("⚓", b.x, b.z, 19, "#0c5e7d");
       for (const f of mk.fish) if (k >= 1.2) label("≈", f.x, f.z + 5 / k, 15, "#197e99");
@@ -1696,6 +1747,7 @@ function atlas() {
       for (const en of mk.enemies) label("●", en.x, en.z, 18, en.isGuard ? "#1d4ed8" : "#dc2626");
       for (const ob of mk.objects) label("◎", ob.x, ob.z, 22, "#eab308");
     }
+    if (mission) label("◆",mission.x,mission.z+10/k,37,"#ffd259",false,"#42200b");
     if (pin) label("✕", pin.x, pin.z + 9 / k, 31, "#ab2412");
     a.save();
     a.translate(p.x, p.z);
@@ -1703,26 +1755,30 @@ function atlas() {
     label("▲", 0, 8 / k, 29, "#0a2128");
     a.restore();
     a.resetTransform();
-    labelScreen();
-    function labelScreen() {
-      // Compass rose drawn in corner
-    }
+    const units = [1,2,5,10,20,50,100,200,500,1000].find(d=>d*k>=72) || 1000;
+    a.fillStyle="#081f1cf2";a.fillRect(25,778,units*k+32,44);
+    a.fillStyle="#ffe4ac";a.font="17px Georgia";a.textAlign="left";a.fillText(units+" m",41,800);
+    a.fillRect(41,810,units*k,2);
   }
-  let zoom = (m) => {
-    k = clamp(k * m, 0.2125, 28);
+  const fitWorld = () => Math.min(c.width/4000,850/4000);
+  function zoom(m, dx=0,dy=0) {
+    const before = k;
+    k = clamp(k*m,fitWorld(),28);
+    x += dx*(1/before-1/k); z += dy*(1/before-1/k);
     draw();
-  };
-  c.onwheel = (e) => {
+  }
+  c.onwheel = e => {
     e.preventDefault();
-    zoom(e.deltaY < 0 ? 1.22 : 0.82);
+    zoom(e.deltaY<0?1.22:1/1.22,(e.offsetX/c.clientWidth-.5)*c.width,(e.offsetY/c.clientHeight-.5)*850);
   };
+  c.onpointercancel = () => down = null;
   c.onpointerdown = (e) => {
     down = [e.clientX, e.clientY, x, z];
     c.setPointerCapture(e.pointerId);
   };
   c.onpointermove = (e) => {
     if (!down) return;
-    let f = 1250 / c.clientWidth / k;
+    let f = c.width / c.clientWidth / k;
     x = down[2] - (e.clientX - down[0]) * f;
     z = down[3] - (e.clientY - down[1]) * f;
     draw();
@@ -1730,7 +1786,7 @@ function atlas() {
   c.onpointerup = (e) => {
     if (down && hypot(e.clientX - down[0], e.clientY - down[1]) < 5) {
       let wx = clamp(
-        x + ((e.offsetX / c.clientWidth - 0.5) * 1250) / k,
+        x + ((e.offsetX / c.clientWidth - 0.5) * c.width) / k,
         -1998,
         1998,
       );
@@ -1739,9 +1795,11 @@ function atlas() {
         -1998,
         1998,
       );
-      let snapCamp = camps.find(
-        (cm) => hypot(cm.x - wx, cm.z - wz) < max(8, 22 / k),
-      );
+      const snapCamp = camps.reduce((nearest, cm) => {
+        const d = hypot(cm.x-wx,cm.z-wz);
+        if (d*k>16 || (nearest && d>=hypot(nearest.x-wx,nearest.z-wz))) return nearest;
+        return cm;
+      }, null);
       pin = snapCamp
         ? { x: snapCamp.x, z: snapCamp.z, name: snapCamp.name }
         : { x: wx, z: wz };
@@ -1755,12 +1813,18 @@ function atlas() {
     [
       "World",
       () => {
-        k = 0.2125;
+        k = fitWorld();
         x = z = 0;
         draw();
       },
     ],
     ["Travel", travel],
+    ["Show route", () => {
+      const dest = pin || mission || p;
+      x = (p.x+dest.x)/2; z = (p.z+dest.z)/2;
+      k = clamp(Math.min(c.width/(abs(p.x-dest.x)+16), 760/(abs(p.z-dest.z)+14))*.76,fitWorld(),19);
+      draw();
+    }],
     ["−", () => zoom(0.75)],
     ["+", () => zoom(1.4)],
     [
@@ -1782,14 +1846,19 @@ function atlas() {
     ],
     ["Return", close],
   ])
-    button(s, f, $("mapbar"));
+    button(s, f, "−+".includes(s) ? $("zoomKeys") : $("mapbar"));
   draw();
+  const watch = new ResizeObserver(() => {
+    if (c.isConnected && !$("veil").hidden) draw();
+    else watch.disconnect();
+  });
+  watch.observe(c);
 }
 function progress() {
   panel(
     "Progress",
-    "<p>Manuscript · " +
-      Math.floor(p.step / 2) +
+    "<p>Story missions · " + p.story.completedMissions.length + " / " + storyEngine.MISSIONS.length + "<br>Chart fragments · " +
+      p.story.fragments.length +
       " / 3<br>Relics · " +
       p.loot.length +
       " / 3<br>Places found · " +
@@ -1797,7 +1866,7 @@ function progress() {
       " / 6<br>Travel destinations · " +
       p.visited.length +
       " / " + camps.length +
-      "<br>Story missions · " +
+      "<br>Side quests · " +
       Object.values(p.missions || {}).filter((v) => v === 2).length +
       " / 10<br>Treasure chests · " +
       (p.chests?.length || 0) +
@@ -1938,7 +2007,7 @@ function slots() {
       data = JSON.parse(localStorage[k] || "null");
     let put = () => {
       save();
-      localStorage[k] = localStorage.trail1;
+      localStorage[k] = localStorage[saveKey];
       slots();
     };
     button("Save in slot " + i, () => {
@@ -1952,12 +2021,12 @@ function slots() {
         "Load " +
           i +
           " · " +
-          Math.floor(data.step / 2) +
-          "/3 pages · " +
+          (data.story ? data.story.completedMissions.length + "/18 missions" : Math.floor(data.step / 2) + "/3 pages") + " · " +
           data.honor +
           " honor",
         () => {
-          localStorage.trail1 = localStorage[k];
+          saveKey = data.story?.mode === "freeroam" ? "trail1_freeroam" : data.story?.mode === "demo" ? "trail1_demo" : "trail1";
+          localStorage[saveKey] = localStorage[k];
           start(true);
         },
       );
@@ -2722,7 +2791,7 @@ function weatherTick(h, swim, sail) {
     (4.35 - 3.35 * night) * (1 - 0.62 * cloud) +
     (storm > 0.94 && time % 8.5 < 0.12 ? 5.8 : 0);
   sun.color
-    .set(0xffd990)
+    .set(0xffe3b2)
     .lerp(new T.Color(0xff8c36), dawn * 0.85)
     .lerp(new T.Color(0xa6bdd6), night);
   sun.position.set(
@@ -2737,7 +2806,7 @@ function weatherTick(h, swim, sail) {
       .sub(hero.position)
       .normalize();
   }
-  sky.intensity = 1.28 * light + 0.72 * night;
+  sky.intensity = 1.04 * light + 0.72 * night;
   sky.color.set(0xd0e2fb).lerp(new T.Color(0xb2c5da), night);
   // Modulate volumetric god rays softly with daylight & fog
   godRays.forEach((gr, gi) => {
@@ -2873,77 +2942,55 @@ function weatherTick(h, swim, sail) {
 }
 
 function pause() {
-  if (storyEngine?.isCutsceneActive()) storyEngine.skipCutscene();
+  if (storyEngine?.isCutsceneActive()) {
+    storyEngine.skipCutscene();
+    if (storyEngine.isOverlayOpen()) return;
+  }
   if (cut) skip();
   storyEngine?.closeOverlay();
   save();
-  const curM = storyEngine?.getActiveHudMission();
-  const st = p?.story;
-  const doneCnt = st?.completedMissions?.length || 0;
-  const isFull = !!(document.fullscreenElement || document.webkitFullscreenElement);
-  panel(
-    "The Monsoon Trail",
-    `<div class="pzHead">
-      <svg class="pzCrest" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="2.5">
-        <circle cx="50" cy="50" r="36"/><path d="M50 6L57 42 94 50 57 58 50 94 43 58 6 50 43 42Z"/><circle cx="50" cy="50" r="6" fill="currentColor"/>
-      </svg>
-      <div><h2>The Monsoon Trail</h2><small>JOURNEY PAUSED</small></div>
-    </div>
-    <div class="pzStatus">
-      <strong>${curM ? curM.title : "Open World Exploration"}</strong>
-      <span>${curM ? curM.obj : "Press M or click World Map below to chart your route across Bharat."}</span>
-      <div class="pzStats">
-        <b>⚖ Honor ${p?.honor ?? 0}</b>
-        <b>◈ Silver ${p?.silver ?? 0}</b>
-        <b>📜 ${doneCnt} / 18 Missions</b>
-      </div>
-    </div>
-    <div class="pzMainActs" id="pzMain"></div>
-    <div class="pzGrid" id="pzGrid"></div>
-    <div id="pzFoot"></div>
-    <div class="pzDev">
-      <small>Developer Info</small>
-      <strong>Harshith Gowda M</strong>
-      <span><a href="tel:8088824558">📞 8088824558</a></span>
-      <span><a href="mailto:harshithm140@gmail.com">✉ harshithm140@gmail.com</a></span>
-    </div>`,
-    null,
-  );
-  // Replace panel's plain <h2> heading with our custom ornate header cleanly
-  const art = document.querySelector("article");
-  const firstH2 = art?.querySelector(":scope > h2");
-  if (firstH2) firstH2.remove();
+  const current = storyEngine.getActiveHudMission();
+  const count = p.story.completedMissions.length;
+  const total = storyEngine.MISSIONS.length;
+  const region = regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2];
+  const full = !!document.fullscreenElement;
+  panel("The Monsoon Trail", `
+    <header class="pauseTitle"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor">
+      <circle cx="32" cy="32" r="24"/><circle cx="32" cy="32" r="21" stroke-dasharray="1 3"/>
+      <path d="M32 1L38 26 63 32 38 38 32 63 26 38 1 32 26 26Z M13 13L51 51 M13 51L51 13 M32 1V63 M1 32H63"/>
+      <circle cx="32" cy="32" r="5" fill="#e7c782"/></svg>
+      <div><small>Echoes of Bharat</small><h2>The Monsoon Trail</h2></div></header>
+    <nav id="pauseList"></nav><div id="pauseTools"></div>
+    <aside id="pauseField"><small>◆ &nbsp; ${region} &nbsp; / &nbsp; ${weather}</small>
+      <h2>${current.title}</h2><p>${current.obj}</p>
+      <div class="pauseProgress"><i style="width:${100*count/total}%"></i></div>
+      <div class="pauseStats">${count} / ${total} missions &nbsp; · &nbsp; ${p.silver} silver &nbsp; · &nbsp; ${p.honor} honor</div>
+    </aside>`, null);
   $("veil").className = "paused";
-  const addPBtn = (parent, icon, label, fn, cls = "") => {
-    const b = button("", fn, parent);
-    b.className = "pzBtn " + cls;
-    b.innerHTML = `<i>${icon}</i><span>${label}</span>`;
-    return b;
-  };
-  const mainHost = $("pzMain");
-  const gridHost = $("pzGrid");
-  const footHost = $("pzFoot");
-  addPBtn(mainHost, "▶", "Resume Journey", close, "primary");
-  addPBtn(mainHost, "🗺", "World Map (M)", atlas, "mapHot");
-  addPBtn(gridHost, "📖", "Chapters", () => storyEngine?.openChapters());
-  addPBtn(gridHost, "📜", "Journal (J)", () => storyEngine?.openJournal("story"));
-  addPBtn(gridHost, "🏆", "Achievements", () => storyEngine?.openAchievements());
-  addPBtn(gridHost, "📷", "Photo Mode", () => { close(); storyEngine?.togglePhotoMode(); });
-  addPBtn(gridHost, "⚔", "Side Quests", () => {
-    panel("Side Quests & Tools", "<small>EXPLORATION EXTRAS</small>", pause);
-    for (let [t2, fn2] of [
-      ["Side Quests (10)", () => expansion?.missionsMenu(pause)],
-      ["Inventory", inventory],
-      ["Character", character],
-      ["Progress", progress],
-      ["Save Slots", slots],
-      ["Controls", () => controls(pause)],
-    ]) button(t2, fn2);
-  });
-  addPBtn(gridHost, "⚙", "Settings", () => settings(pause));
-  addPBtn(gridHost, "↺", "Checkpoint", () => { close(); storyEngine?.restartCheckpoint(); });
-  addPBtn(gridHost, isFull ? "⤓" : "⛶", isFull ? "Exit Full" : "Fullscreen", () => { toggleFull(); close(); });
-  addPBtn(footHost, "←", "Return to Main Menu", () => { save(); menu(); }, "exitBtn");
+  document.querySelector("article > h2").remove();
+  const choices = [
+    ["Resume", close, "Esc", "M6 4L20 12 6 20Z"],
+    ["World map", atlas, "M", "M2 5L9 2 15 5 22 2V19L15 22 9 19 2 22Z M9 2V19 M15 5V22"],
+    ["Story chapters", () => storyEngine.openChapters(), "", "M2 4Q7 2 12 6Q17 2 22 4V20Q17 18 12 21Q7 18 2 20Z M12 6V21"],
+    ["Journal", () => storyEngine.openJournal(), "J", "M5 3H20V21H5Z M8 3V21 M11 8H17 M11 12H16"],
+    ["Side quests", () => expansion.missionsMenu(pause), "", "M12 2L21 12 12 22 3 12Z M12 8V13 M12 15V16"],
+    ["Player", character, "", "M16 7A4 4 0 1 1 8 7A4 4 0 1 1 16 7 M4 21Q4 14 12 14Q20 14 20 21Z"],
+    ["Progress", progress, "", "M2 20H22 M5 17V12H8V17 M11 17V7H14V17 M17 17V3H20V17"],
+    ["Settings", () => settings(pause), "", "M2 7H8 M12 7H22 M8 4H12V10H8Z M2 17H13 M17 17H22 M13 14H17V20H13Z"],
+    ["Help & controls", () => controls(pause), "", "M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12 M9 9C9 4 17 6 15 10L12 13V14 M12 17V18"]
+  ];
+  for (const [title, fn, key, path] of choices) {
+    const el = button("", fn, $("pauseList"));
+    el.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>${title}${key ? "<kbd>"+key+"</kbd>" : ""}`;
+  }
+  for (const [title, fn] of [
+    ["Inventory", inventory], ["Save slots", slots],
+    ["Achievements", () => storyEngine.openAchievements()], ["Photo mode", () => storyEngine.togglePhotoMode()],
+    [full ? "Exit full screen" : "Full screen", () => { toggleFull(); close(); }],
+    ["Checkpoint", () => { close(); storyEngine.restartCheckpoint(); }],
+    ["Main menu", () => {save(); menu();}]
+  ]) button(title, fn, $("pauseTools"));
+  $("pauseList").firstElementChild.focus({preventScroll:true});
 }
 
 const jobs = ["A sack of pepper", "The grove trial", "Raid at South Gate"],
@@ -3020,6 +3067,11 @@ function objective() {
 const flood = { x: 23, z: -15, name: "Flood mark" },
   lens = { ...sites[3] };
 function goalNow() {
+  const obj = storyEngine?.currentObjective();
+  return obj && obj.type !== "journal" ? obj : legacyGoal();
+}
+function legacyGoal() {
+  if (p.story?.activeMissionId || p.story?.completedMissions.length || p.story?.mode === "freeroam") return null;
   return p.step === 3 && !p.waterSeal
     ? flood
     : p.step === 5 && !p.lens
@@ -3609,7 +3661,7 @@ function adventure(dt) {
       "Study the sun table",
       () => say("A brass lens points toward the royal temple"),
     ];
-  let t = goalNow();
+  let t = legacyGoal();
   if ((t === flood || t === lens) && dist(p, t) < 3.3)
     focus = [
       t.name,
@@ -3657,7 +3709,7 @@ function cinema() {
   if (
     !cut &&
     t &&
-    t === goalNow() &&
+    t === legacyGoal() &&
     !p.seen.includes(s) &&
     dist(t, p) < (s % 2 ? 9 : 6)
   ) {
@@ -3843,6 +3895,7 @@ let speaker;
 function releaseSpeaker() {
   if (speaker) {
     speaker.talking = false;
+    if (portraitKey) portraitKey.intensity = 0;
     speaker = null;
     hero.visible = true;
     $("hud").hidden = false;
@@ -3852,6 +3905,13 @@ function portrait(o) {
   $("hud").hidden = true;
   speaker = o;
   $("veil").className = "portrait";
+}
+function clearInput() {
+  keys = {};
+  mouseDown = aiming = blocking = drag = wheel = false;
+  panX = panY = 0;
+  focus = null;
+  $("wheel").hidden = true;
 }
 function close() {
   releaseSpeaker();
@@ -3868,6 +3928,7 @@ function panel(title, body = "", back = close) {
   releaseSpeaker();
   $("veil").className = "";
   active = false;
+  clearInput();
   aiming = false;
   wheel = false;
   $("wheel").hidden = true;
@@ -3893,15 +3954,14 @@ function menu() {
   box.innerHTML = "";
   let saved = !!safeLoad("trail1");
   const ensureEngine = () => {
-    if (!renderer) start(saved, true);
-    else if (!p?.story) start(saved, true);
+    start(saved, true);
+    storyEngine?.resetStory();
   };
   const contBtn = button("Continue Story", () => {
     saveKey = "trail1";
     start(true);
     const st = storyEngine?.ensure().story;
-    if (st?.activeMissionId) storyEngine.syncBeacons();
-    else if (st && st.completedMissions.length < 18) storyEngine?.openChapters();
+    if (st && !st.activeMissionId && st.completedMissions.length < storyEngine.MISSIONS.length) storyEngine?.openChapters();
   }, box);
   if (!saved) { contBtn.disabled = true; contBtn.title = "Begin a new story to create a save"; }
 
@@ -3956,26 +4016,26 @@ function menu() {
 function controls(back) {
   panel(
     "Controls",
-    "<p>W A S D &nbsp; Move · Boat: W/S thrust/reverse, A/D rudder steer<br>Shift &nbsp; Sprint, gallop or fast-swim · C &nbsp; Walk<br>Mouse or ← → &nbsp; Turn camera · ↑ ↓ &nbsp; Tilt<br>1 Bow · 2 Talwar · 3 Spear · X/B hold · Shield block · G · Dodge roll<br>Space · Jump or skip scene · Ctrl · Crouch<br>Q hold / Mouse wheel · Equipment radial wheel<br>Right click hold · Aim (ADS) · F / Left click · Attack · V · Cycle Camera (Wide / RDR2 Near / Close)<br>J · Story Missions (10) · H · Call horse · R · Craft arrows<br>E · Talk, enter homes/temple, rob fallen NPCs, fish, rest, open chest, board/dock boat<br>M · World Map · I / Tab · Satchel · Esc · Pause</p><p>Travel straight east along the Royal Highway from King’s Bridge through Agricultural Village, Vijayanagara Capital, and the Royal Palace, or sail south and west to Fishing Village and the Hidden River Settlement. Progress saves automatically on this device.</p>",
+    "<p>W A S D &nbsp; Move · Boat: W/S thrust/reverse, A/D rudder steer<br>Shift &nbsp; Sprint, gallop or fast-swim · C &nbsp; Walk<br>Mouse or ← → &nbsp; Turn camera · ↑ ↓ &nbsp; Tilt<br>1 Bow · 2 Talwar · 3 Spear · X/B hold · Shield block · G · Dodge roll<br>Space · Jump or skip scene · Ctrl · Crouch<br>Q hold / Mouse wheel · Equipment radial wheel<br>Right click hold · Aim (ADS) · F / Left click · Attack · V · Cycle Camera (Wide / RDR2 Near / Close)<br>J · Story missions (18) · H · Call horse · R · Craft arrows<br>E · Talk, enter homes/temple, rob fallen NPCs, fish, rest, open chest, board/dock boat<br>M · World Map · I / Tab · Satchel · Esc · Pause</p><p>Travel straight east along the Royal Highway from King’s Bridge through Agricultural Village, Vijayanagara Capital, and the Royal Palace, or sail south and west to Fishing Village and the Hidden River Settlement. Progress saves automatically on this device.</p>",
     back,
   );
 }
 function settings(back) {
   panel(
     "Settings",
-    "<label>Graphics<select id=q><option>Low</option><option>Medium</option><option>High</option><option>Ultra (HiDPI / 4K)</option></select></label><label>Volume<input type=range id=v min=0 max=1 step=.01 value=" +
+    "<label>Graphics<select id=q><option>Low</option><option>Medium</option><option>High</option><option>Ultra · up to native 8K</option></select></label><small id=renderSize></small><label>Volume<input type=range id=v min=0 max=1 step=.01 value=" +
       vol +
       "></label><label>Sensitivity<input id=mouse type=range min=1 max=10 step=.1></label><label>Camera distance<input id=distance type=range min=3 max=8 step=.25></label><label>Show FPS<input id=rate type=checkbox></label>",
     back,
   );
   visualOptions();
+  resize();
   $("q").selectedIndex = quality;
   $("q").onchange = (e) => {
     quality = e.target.selectedIndex;
     preset();
     settings(back);
     remember();
-    resize();
   };
   $("v").oninput = (e) => {
     volume(+e.target.value);
@@ -4649,7 +4709,7 @@ function person(color) {
         h = y / (f ? 1.766 : 1.81),
         w = abs(x),
         exposed =
-          (h > 0.852 && w < 0.115) || (w > (f ? 0.567 : 0.64) && h > 0.6),
+          (h > 0.864 && w < 0.063) || (w > (f ? 0.567 : 0.64) && h > 0.6),
         pad = 0;
       if (exposed) c.set(0xffffff);
       else {
@@ -4685,7 +4745,7 @@ function person(color) {
         d = ix[k + 2];
       let my = (pos.getY(a) + pos.getY(b) + pos.getY(d)) / 3;
       let mx = abs((pos.getX(a) + pos.getX(b) + pos.getX(d)) / 3);
-      if (my > (f ? 1.535 : 1.575) && mx < 0.12) continue;
+      if (my > (f ? 1.54 : 1.581) && mx < 0.09) continue;
       if (my > (f ? 1.575 : 1.635)) continue;
       keep.push(a, b, d);
     }
@@ -4766,7 +4826,7 @@ function person(color) {
   let waist = anchor(pelvis, f ? 0.89 : 0.945),
     coat = new T.MeshStandardMaterial({
       color: player ? 0xffffff : color,
-      map: player ? linen : null,
+      map: player ? linen : getWeave(),
       roughness: 0.84,
       side: T.DoubleSide,
     });
@@ -4827,6 +4887,11 @@ function person(color) {
       ];
     }),
   );
+  // A folded cloth neckline bridges the independent head rig and tunic.
+  form(wrap, shawlMat, [
+    [-.025,.127,.097,-.012],[.006,.142,.124,-.012],
+    [.024,.137,.115,-.014],[collarY+.008,cRx+.02,cRz+.016,-.016]
+  ],.018);
   if (!player) {
     tube(
       wrap,
@@ -4873,9 +4938,9 @@ function person(color) {
   };
   if (player) {
     // Organic flared silk cape texture with vertical folds, subtle royal border & alpha-trimmed edges (zero stiff rectangle!)
-    const cc = document.createElement("canvas"); cc.width = 256; cc.height = 256;
+    const cc = document.createElement("canvas"); cc.width = 1024; cc.height = 1024;
     const ca = cc.getContext("2d");
-    ca.clearRect(0, 0, 256, 256);
+    ca.scale(4,4);
     ca.save();
     ca.beginPath();
     ca.moveTo(74, 0);
@@ -4902,12 +4967,28 @@ function person(color) {
     ca.moveTo(14, 236); ca.quadraticCurveTo(66, 224, 88, 244);
     ca.quadraticCurveTo(128, 230, 168, 244); ca.quadraticCurveTo(190, 224, 242, 236);
     ca.stroke();
-    ca.lineWidth = 3;
-    for (let mx = 46; mx <= 210; mx += 41) {
-      ca.beginPath(); ca.arc(mx, 212, 6, 0, PI * 2); ca.stroke();
+    // Gold thread, paired vines and a row of hand-drawn lotus motifs.
+    ca.lineWidth = .85;
+    for (const side of [-1,1]){
+      for (const gap of [0,3.5]) {
+        ca.beginPath();ca.moveTo(128+side*(49-gap),0);
+        ca.quadraticCurveTo(128+side*(80-gap),136,128+side*(109-gap),237);ca.stroke();
+      }
+    }
+    for(let x=42;x<=216;x+=21.5) {
+      ca.save();ca.translate(x,223);
+      for(let j=-2;j<=2;j++){
+        ca.save();ca.rotate(j*.51);ca.beginPath();ca.moveTo(0,0);
+        ca.quadraticCurveTo(-3.2,-4,0,-10);ca.quadraticCurveTo(3.2,-4,0,0);ca.stroke();ca.restore();
+      }
+      ca.restore();
+    }
+    for(let y=0;y<1024;y++){
+      ca.fillStyle=y%4===0?"#ffcb7217":"#1d080828";
+      ca.fillRect(0,y*.25,256,.1);
     }
     ca.restore();
-    const cTex = new T.CanvasTexture(cc); cTex.colorSpace = T.SRGBColorSpace;
+    const cTex = new T.CanvasTexture(cc); cTex.colorSpace = T.SRGBColorSpace; cTex.anisotropy=8;
     const ec = document.createElement("canvas"); ec.width = 256; ec.height = 256;
     const ea = ec.getContext("2d");
     ea.fillStyle = "#000"; ea.fillRect(0, 0, 256, 256);
@@ -4920,8 +5001,8 @@ function person(color) {
     capeOpts = {
       color: 0xffffff,
       map: cTex,
-      alphaTest: 0.25,
-      transparent: true,
+      alphaTest: 0.4,
+      transparent: false,
       emissive: 0xffffff,
       emissiveMap: eTex,
       emissiveIntensity: 0.28,
@@ -4942,12 +5023,20 @@ function person(color) {
   };
   let cape = mesh(
     wrap,
-    new T.PlaneGeometry(player ? 0.62 : 0.28, player ? 1.08 : 0.92, 16, 22).translate(player ? 0.03 : 0.06, player ? -0.54 : -0.46, player ? -0.22 : -0.145),
+    new T.PlaneGeometry(player ? 0.62 : 0.28, player ? 1.08 : 0.92, player ? 54 : 16, 22).translate(player ? 0.03 : 0.06, player ? -0.54 : -0.46, player ? -0.22 : -0.145),
     capeMat,
     0,
     0,
     0,
   );
+  if (player) {
+    const pos = cape.geometry.attributes.position;
+    for (let i=0;i<pos.count;i++) {
+      const x=pos.getX(i), y=pos.getY(i);
+      pos.setZ(i,pos.getZ(i)+.016*sin(x*52+y*1.7)+.007*sin(x*91-y*2.4));
+    }
+    cape.geometry.computeVertexNormals();
+  }
   cape.userData.uCape = uCape;
   root.cape = cape;
   let mix = new T.AnimationMixer(model),
@@ -5344,6 +5433,7 @@ function heart(x, z) {
   return h - max(0, 1 - abs(x - 37 - bend) / 6) * (h + 2);
 }
 function floor(x, z) {
+  if (x > -114 && x < -93 && abs(z-125)<1.46 && p?.mode !== "boat") return max(.63,surface(x,z));
   if (p?.vault && abs(x - 310) < 11 && abs(z + 220) < 11) return camps[8].h - 9;
   if (abs(x - 37) < 6.5 && abs(z - 48) < 2.5) return bridgeY(x);
   return abs(x - 37) < 6.4 && abs(z) < 2.4
@@ -5707,7 +5797,7 @@ function worldChart() {
       const x = i * 4 - 2000;
       const h = height(x, z);
       // Softly clamped hillshade avoids harsh diagonal ridge banding
-      const slope = clamp((h - height(x + 4, z + 4)) * 1.1, -6, 6);
+      const slope = clamp((h - height(x + 4, z + 4)) * 15, -46, 43);
       const stain =
         Math.sin(x * 0.0048) * Math.cos(z * 0.0042) * 7 +
         Math.sin((x - z) * 0.011) * 4 +
@@ -5720,17 +5810,18 @@ function worldChart() {
           abs(h) < 1.15 ||
           (abs(h) > 2.4 && abs(h) < 2.95) ||
           (abs(h) > 4.6 && abs(h) < 5.05);
-        r = coast ? 92 : 55;
-        g = coast ? 117 : 79;
-        b = coast ? 120 : 84;
+        r = (coast ? 71 : 36) + stain;
+        g = (coast ? 115 : 80) + stain;
+        b = (coast ? 117 : 87) + stain;
       } else if (h < 0.75) {
         r = 62; g = 41; b = 24;
       } else {
         const elev = clamp(h / 95, 0, 1);
         const shift = slope + stain;
-        r = clamp(222 - elev * 46 + shift, 130, 236);
-        g = clamp(202 - elev * 54 + shift * 0.9, 110, 220);
-        b = clamp(156 - elev * 56 + shift * 0.7, 74, 182);
+        const green = clamp((h-2)/14,0,1);
+        r = 221 - green*77 + elev*38 + shift;
+        g = 201 - green*46 + elev*14 + shift;
+        b = 150 - green*57 + elev*34 + shift*.78;
         // Subtle antique topographic contour iso-lines every 10 m, bolder every 30 m
         const m10 = h % 10;
         const m30 = h % 30;
@@ -5764,17 +5855,6 @@ function worldChart() {
     a.beginPath(); a.moveTo(0, g); a.lineTo(1000, g); a.stroke();
   }
   a.restore();
-  for (let [x, z, X, Z] of lanes) {
-    a.beginPath();
-    a.moveTo(500 + x / 4, 500 + z / 4);
-    a.lineTo(500 + X / 4, 500 + Z / 4);
-    a.strokeStyle = "#3a2210";
-    a.lineWidth = 3.2;
-    a.stroke();
-    a.strokeStyle = "#ebd6a4";
-    a.lineWidth = 1.5;
-    a.stroke();
-  }
   return c;
 }
 function travel() {
@@ -5937,8 +6017,12 @@ function world() {
       if (dR > gR + 0.2) box(hGrp, wallC, (gR + dR) * 0.5, 1.25, frontZ, dR - gR, 2.75, 0.26);
       box(hGrp, 0x3b2214, doorOff, 2.4, frontZ, 1.85, 0.35, 0.3);
       // Furnished interior: woven mat, low teak cot/table, clay pots, cushion & warm brass lamp!
-      box(hGrp, 0xb88142, -0.9, 0.21, s * 0.65, 1.9, 0.05, 1.2);
-      box(hGrp, 0x8a2c1c, -0.9, 0.29, s * 1.05, 0.65, 0.14, 0.35);
+      const woven = new T.MeshStandardMaterial({color:0xc58c41, map:getWeave(), roughness:.94});
+      const mat = box(scene,woven,x-.9,y+.21,z+s*.65,1.9,.05,1.2);
+      const trim = new T.MeshStandardMaterial({color:0x7b301d,map:getWeave()});
+      for(const side of [-1,1]) for(const offset of [.77,.82,.89])
+        box(scene,trim,mat.position.x+side*offset,y+.236,mat.position.z,offset === .82 ? .04 : .014,.004,1.2);
+      ball(scene,trim,x-.9,y+.305,z+s*1.05,.82,.18,.49);
       box(hGrp, brown, 1.15, 0.46, s * 0.55, 1.35, 0.1, 0.85);
       ball(hGrp, 0x9b4d2a, -1.75, 0.48, s * 1.45, 0.42, 0.54, 0.42);
       ball(hGrp, 0x9b4d2a, 1.8, 0.42, s * 1.5, 0.34, 0.42, 0.34);
@@ -7001,7 +7085,16 @@ function world() {
         a.z,
       ),
     );
+  // Keep roofs outside the static batch so entering a house really hides the roof.
   fixed.updateMatrixWorld();
+  for (const house of houseRoofs) {
+    scene.attach(house.g);
+    house.g.traverse(o => {
+      if (!o.isMesh) return;
+      o.material = Object.assign(o.material.clone(), archTex.roof);
+      o.material.color.setHex(0xbe8975);
+    });
+  }
   let batches = {};
   fixed.traverse((o) => {
     if (o.isMesh) {
@@ -7217,13 +7310,31 @@ function world() {
   storyEngine = createStoryEngine({
     T, scene, group, floor, height, dist, say, panel, button, close, save,
     honor, chime, tone, person,
+    takePhoto,
+    homeZ: villages.find(v => v.x === -29 && v.z < 0).z,
+    getYaw: () => yaw,
+    clearInput,
+    freeze() {
+      active = false;
+      clearInput();
+      $("hud").hidden = true;
+      if (document.pointerLockElement) document.exitPointerLock();
+    },
+    setTalking(value) { if (speaker) speaker.talking = value; },
+    frameSpeaker(o) {
+      o.rotation.y = atan2(p.x - o.position.x, p.z - o.position.z);
+      speaker = o;
+    },
     getP: () => p,
     setFocus: (f) => { focus = f; },
     setPin: (v) => { pin = v; lastRoute = ""; },
     getTime: () => time,
     getCam: () => cam,
     setCut: (v) => { cut = v; },
-    setMode: (m) => { p.mode = m; },
+    setMode: (m) => {
+      p.mode = m;
+      if (m === "boat" || m === "horse") Object.assign(p[m], {x:p.x, z:p.z});
+    },
     isActive: () => active,
     openSettings: () => settings(close),
     openWorldMap: atlas,
@@ -7231,6 +7342,8 @@ function world() {
     returnToMenu: menu,
     openSideQuests: () => expansion?.missionsMenu(close),
     resumeIfInGame: () => {
+      releaseSpeaker();
+      $("hint").style.visibility = "visible";
       if ($("cover").hidden && $("veil").hidden) {
         active = true;
         $("hud").hidden = false;
@@ -7240,8 +7353,14 @@ function world() {
     getActors: () => actors,
     getResidentByName: (nm) => residents.find((r) => r.name === nm),
     setHeroTransform: (hx, hz, hyaw) => {
+      p.vault = false;
+      clearInput();
+      boatSpeed = boatYawVel = horseSpeed = horseBank = horseTurnVel = speed = 0;
+      altitude = vertical = 0;
       p.x = hx; p.z = hz; yaw = hyaw;
       hero.position.set(hx, floor(hx, hz), hz);
+      hero.visible = true;
+      for (const hr of houseRoofs) hr.g.visible = abs(hx-hr.x)>=hr.rx || abs(hz-hr.z)>=hr.rz;
       hero.rotation.y = PI - hyaw;
       eyeSmooth = -100;
     },
@@ -7300,15 +7419,15 @@ function world() {
         vec3 tex=texture2D(skyTex,vec2(.5+abs(atan(d.z,-d.x))*.44+.06*sin(t*.012)*smoothstep(.07,.45,d.y),.39+d.y*1.03)).rgb;
         float n=smoothstep(.12,.6,-cos(t*.01309));
         // Rayleigh-like golden-horizon to crisp sapphire-zenith atmospheric gradient
-        float hFade=1.-smoothstep(.0,.24,max(0.,d.y));
-        vec3 zenith=vec3(.14,.36,.72);
-        vec3 horiz=vec3(.96,.82,.62);
+        float hFade=1.-smoothstep(.0,.32,max(0.,d.y));
+        vec3 zenith=vec3(.065,.235,.49);
+        vec3 horiz=vec3(.69,.72,.67);
         vec3 atmo=mix(zenith,horiz,pow(hFade,1.55));
-        vec3 c=mix(tex*vec3(1.06,1.02,.96),atmo,.62);
+        vec3 c=mix(pow(tex,vec3(1.6))*vec3(1.02,1.,.97),atmo,.47);
         // Mie scattering sun corona + crisp golden solar disc
         float sDot=max(0.,dot(d,normalize(sunDir)));
         c+=vec3(1.0,.72,.34)*pow(sDot,7.)*.48*(1.-n);
-        c+=vec3(1.25,.94,.62)*smoothstep(.9968,.9995,sDot)*2.0*(1.-n);
+        c+=vec3(1.25,.94,.62)*(pow(sDot,500.)*.46+smoothstep(.99976,.99994,sDot)*3.5)*(1.-n);
         // Drifting volumetric-style rim-lit monsoon cumulus clouds (visible low on the horizon!)
         if(d.y>.018){
           vec2 cuv=d.xz/(d.y+.14)*1.35+vec2(t*.006,-t*.004);
@@ -7557,18 +7676,80 @@ function world() {
   scene.fog = new T.FogExp2(0xf4cf96, 0.012);
   scene.background = scene.fog.color;
 }
+// Export the frozen world in 16 camera frusta. Reuse one planar reflection across tile edges.
+async function takePhoto(ultra, progress) {
+  if (capturing) return;
+  const src = renderer.domElement, photo = document.createElement("canvas");
+  const ctx = photo.getContext("2d", {alpha:false});
+  const beforeWater = tidal.onBeforeRender;
+  const still = document.createElement("canvas");
+  const oldShadows = renderer.shadowMap.autoUpdate;
+  try {
+    capturing = true;
+    present();
+    photo.width = ultra ? 7680 : src.width;
+    photo.height = ultra ? 4320 : src.height;
+    ctx.filter = src.style.filter || "none";
+    if (!ultra) ctx.drawImage(src,0,0);
+    else {
+      still.width = src.width;
+      still.height = src.height;
+      still.getContext("2d").drawImage(src,0,0);
+      still.style.filter = src.style.filter;
+      src.after(still);
+      // Rendering a single giant floating point composer would overload many browsers.
+      // Use the renderer's direct lighting and MSAA with the current scene materials.
+      const lens = cam.clone();
+      const tw = 1920, th = 1080;
+      renderer.setDrawingBufferSize(tw,th,1);
+      renderer.shadowMap.autoUpdate = false;
+      tidal.onBeforeRender = () => {};
+      for (let j=0;j<4;j++) for (let i=0;i<4;i++) {
+        progress(j*4+i+1);
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        lens.setViewOffset(7680,4320,i*tw,j*th,tw,th);
+        renderer.render(scene,lens);
+        if (renderer.getContext().isContextLost()) throw Error("Graphics memory exhausted");
+        ctx.drawImage(src,i*tw,j*th);
+      }
+    }
+    const blob = await new Promise(resolve => photo.toBlob(resolve,"image/png"));
+    if (!blob) throw Error("PNG encoding failed");
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "monsoon-trail-"+photo.width+"x"+photo.height+".png";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  } finally {
+    renderer.shadowMap.autoUpdate = oldShadows;
+    tidal.onBeforeRender = beforeWater;
+    capturing = false;
+    photo.width = 1;
+    still.remove();
+    resize();
+    present();
+  }
+}
 function resize() {
-  if (!renderer) return;
+  if (!renderer || capturing) return;
   cam.aspect = innerWidth / innerHeight;
   cam.updateProjectionMatrix();
-  // Native / HiDPI / 4K-ready crisp pixel ratio (honest WebGL2 DPR scaling up to 2.0)
-  const targetDpr = [0.85, Math.min(devicePixelRatio, 1.25), Math.min(Math.max(devicePixelRatio, 1.0), 2.0), Math.min(Math.max(devicePixelRatio, 1.5), 2.0)][quality] ?? 1.25;
-  renderer.setPixelRatio(targetDpr * (quality === 0 ? resScale : 1));
-  renderer.setSize(innerWidth, innerHeight);
+  const dpr = [0.85, min(devicePixelRatio,1.25), clamp(devicePixelRatio,1,2), max(devicePixelRatio,1.5)][quality] || 1;
+  const limit = min(renderer.capabilities.maxTextureSize, renderer.getContext().getParameter(renderer.getContext().MAX_RENDERBUFFER_SIZE));
+  const budget = quality === 3 ? 7680*4320 : quality === 2 ? 3840*2160 : 2560*1440;
+  const ratio = min(dpr * (quality === 0 ? resScale : 1), limit / max(innerWidth,innerHeight),
+    7680 / max(innerWidth,innerHeight), Math.sqrt(budget / (innerWidth*innerHeight)));
+  renderer.setDrawingBufferSize(innerWidth,innerHeight,ratio);
+  const canvas = renderer.domElement;
+  largeFrame = canvas.width*canvas.height > 3840*2160;
   if (pipeline) {
-    pipeline.setPixelRatio(renderer.getPixelRatio());
-    pipeline.setSize(innerWidth, innerHeight);
+    // Avoid allocating a second full set of HDR buffers above 4K.
+    pipeline.setPixelRatio(1);
+    pipeline.setSize(largeFrame ? 1 : canvas.width,largeFrame ? 1 : canvas.height);
   }
+  if ($("renderSize")) $("renderSize").textContent = canvas.width+" × "+canvas.height+
+    (largeFrame ? " · Direct render" : " · Gameplay")+" · P for 8K photos";
   const wantShadowSize = [1024, 2048, 2048, 4096][quality] ?? 2048;
   if (sun.shadow.mapSize.x !== wantShadowSize) {
     sun.shadow.mapSize.set(wantShadowSize, wantShadowSize);
@@ -7578,14 +7759,14 @@ function resize() {
   sun.shadow.normalBias = 0.03;
   sun.shadow.bias = -0.00018;
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 1.01;
   renderer.shadowMap.enabled = prefs.shade > 0;
   renderer.shadowMap.type =
     prefs.shade === 2 ? T.PCFShadowMap : T.PCFSoftShadowMap;
   renderer.toneMapping =
     prefs.grade === 0 ? T.NoToneMapping : T.ACESFilmicToneMapping;
   renderer.domElement.style.filter =
-    prefs.grade === 2 ? "contrast(1.02) saturate(1.03)" : "saturate(1.08)";
+    prefs.grade === 2 ? "contrast(1.035) saturate(1.09)" : "saturate(1.12)";
   const maxAniso = Math.min(16, renderer.capabilities?.getMaxAnisotropy?.() || 8);
   const wantAniso = Math.min(maxAniso, prefs.surface || 8);
   for (let t of [...textures, ...Object.values(archTex).flatMap(Object.values)])
@@ -7623,6 +7804,9 @@ function start(resume, demo = false) {
   pin = null;
   pitch = 0.26;
   pin = p.pin || null;
+  // Legacy saves used a custom pin for the campaign marker.
+  if (pin?.name && p.story.activeMissionId && storyEngine?.MISSIONS.some(m =>
+    m.id === p.story.activeMissionId && m.objectives.some(o => o.label === pin.name))) pin = null;
   weapon = p.weapon || 0;
   cut = null;
   $("film").hidden = true;
@@ -7635,8 +7819,8 @@ function start(resume, demo = false) {
     renderer = new T.WebGLRenderer({ antialias: true });
     document.body.prepend(renderer.domElement);
     renderer.shadowMap.type = T.PCFSoftShadowMap;
-    resize();
     world();
+    resize();
     requestAnimationFrame(loop);
   }
   if (
@@ -7859,13 +8043,14 @@ function loop(now) {
   let dt = min(0.067, (now - last) / 1000);
   last = now;
   if (!active) {
+    if (storyEngine?.isOverlayOpen() && !speaker) return;
     if (!$("cover").hidden) {
       opening(now);
       return;
     }
     if (speaker) {
       frameStep = dt;
-      speaker.talking = true;
+      if (!storyEngine?.isOverlayOpen()) speaker.talking = true;
       speaker.pose(0, 0, false);
       let w = speaker.position,
         y = w.y + 1.54,
@@ -7876,21 +8061,37 @@ function loop(now) {
         y + 0.08,
         w.z + 0.98 * cos(angle),
       );
-      cam.lookAt(w.x + 0.32 * cos(angle), y - 0.06, w.z - 0.32 * sin(angle));
+      if (storyEngine?.isOverlayOpen()) {
+        cam.position.set(w.x+1.32*sin(angle), y+.08, w.z+1.32*cos(angle));
+        cam.lookAt(w.x, y-.285, w.z);
+      } else cam.lookAt(w.x + 0.32 * cos(angle), y - 0.06, w.z - 0.32 * sin(angle));
       if (portraitKey) {
         portraitKey.position.set(
           w.x + 1.1 * sin(angle + 0.75),
           y + 0.45,
           w.z + 1.1 * cos(angle + 0.75),
         );
-        portraitKey.intensity = 4.5;
+        portraitKey.intensity = 2.1;
       }
       stars.position.copy(cam.position);
       present();
     } else if (portraitKey) portraitKey.intensity = 0;
     return;
   }
-  if (wheel) return;
+  if (wheel || storyEngine?.isVideo() || storyEngine?.isPhotoMode() || capturing) return;
+  if (storyEngine?.isCutsceneActive()) {
+    // Hold gameplay, combat and triggers during the camera move. Advance only the film clock and scenery.
+    time += dt;
+    stream();
+    frameStep = dt;
+    hero.pose(time,0,p.mode === "horse");
+    weatherTick(hero.position.y,false,false);
+    storyEngine.directCamera();
+    stars.position.copy(cam.position);
+    detailTick();
+    present();
+    return;
+  }
   let damp = 1 - Math.exp(-dt * 19);
   yaw += panX * damp;
   pitch += panY * damp;
@@ -8216,7 +8417,7 @@ function loop(now) {
     o.visible = !p.loot.includes(relics[i].name);
     o.rotation.y = time;
   });
-  let t = goalNow(),
+  let t = legacyGoal(),
     near = relics.find((o) => dist(o, p) < 2 && !p.loot.includes(o.name));
   focus = near
     ? [
@@ -8296,7 +8497,7 @@ function loop(now) {
     $("bounty").hidden = bVal <= 0;
     if (bVal > 0) $("bounty").textContent = "WANTED · " + bVal + " silver";
   }
-  let goal = p.vault ? { x: 310, z: p.cipher ? -214 : -225 } : pin || t,
+  let goal = p.vault ? { x: 310, z: p.cipher ? -214 : -225 } : pin || goalNow(),
     delta = goal ? atan2(goal.x - p.x, p.z - goal.z) - yaw : 0;
   updateRadar(goal, dt, moving, fast);
   $("nav").innerHTML =
@@ -8314,7 +8515,7 @@ function loop(now) {
     const sm = storyEngine?.getActiveHudMission();
     const unread = p.story?.journalUnread ? " · 📜" : "";
     $("objective").innerHTML = sm
-      ? "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + unread + "</small>" + sm.title + "<div style='font:12px Georgia;color:#e8d8b6;margin-top:2px'>" + sm.obj + "</div>"
+      ? "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + (sm.total ? " · " + sm.step + "/" + sm.total : "") + unread + "</small>" + sm.title + "<div style='font:12px Georgia;color:#e8d8b6;margin-top:2px'>" + sm.obj + "</div>"
       : "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + unread + "</small>" + (pin ? "Custom marker" : objective());
   }
   $("hint").textContent = focus ? "E   ·   " + focus[0] : "";
@@ -8445,6 +8646,7 @@ function loop(now) {
   cam.lookAt(center);
   horse.visible = ride || horse.position.distanceTo(cam.position) > 2.1;
   cinema();
+  storyEngine?.directCamera();
   stars.position.copy(cam.position);
   detailTick();
   for (let { inst, i } of tiles)
@@ -8487,7 +8689,7 @@ const remember = () =>
   (localStorage.monsoonPrefs = JSON.stringify({ ...prefs, quality, vol }));
 function lock() {
   if (
-    !active ||
+    !active || storyEngine?.isPhotoMode() || storyEngine?.isCutsceneActive() ||
     document.pointerLockElement ||
     lockPending ||
     !navigator.userActivation.isActive
@@ -8507,7 +8709,7 @@ document.addEventListener("pointerlockchange", () => {
   lockPending = false;
   if (document.pointerLockElement) {
     wasLocked = true;
-    if (!active) {
+    if (!active || storyEngine?.isPhotoMode() || storyEngine?.isCutsceneActive()) {
       wasLocked = false;
       document.exitPointerLock();
     }
@@ -8730,7 +8932,7 @@ oncontextmenu = (e) => {
   if (active) e.preventDefault();
 };
 onpointerdown = (e) => {
-  if (!active || cut || wheel || e.target !== renderer.domElement) return;
+  if (!active || storyEngine?.isPhotoMode() || cut || wheel || e.target !== renderer.domElement) return;
   if (e.button === 2) {
     aiming = true;
     lock();
@@ -8750,7 +8952,7 @@ onpointerup = (e) => {
   drag = false;
 };
 onpointermove = (e) => {
-  if (!active || cut) return;
+  if (!active || storyEngine?.isPhotoMode() || cut) return;
   if (wheel) {
     let rx = document.pointerLockElement
       ? (dx += e.movementX)
@@ -8774,7 +8976,7 @@ onpointermove = (e) => {
   }
 };
 onwheel = (e) => {
-  if (!active || cut) return;
+  if (!active || storyEngine?.isPhotoMode() || cut) return;
   const next = (weapon + Math.sign(e.deltaY) + weapons.length) % weapons.length;
   chosen = next;
   equip(next);
@@ -8792,7 +8994,7 @@ onwheel = (e) => {
 onkeydown = (e) => {
   let k = e.key.toLowerCase();
   if (active && [" ", "tab", "control"].includes(k)) e.preventDefault?.();
-  if (e.repeat) return;
+  if (e.repeat || capturing || storyEngine?.isLoading()) return;
   if (storyEngine?.isCutsceneActive() && active) {
     if (k === " ") storyEngine.skipCutscene();
     if (k === "escape") pause();
@@ -8808,6 +9010,16 @@ onkeydown = (e) => {
     return;
   }
   if (!active) {
+    if ($("veil").className === "paused" && !$("veil").hidden) {
+      if (k === "m") return atlas();
+      if (k === "j") return storyEngine.openJournal();
+      if (k === "arrowdown" || k === "arrowup") {
+        e.preventDefault();
+        const items = [...document.querySelectorAll(".paused button")];
+        items[(items.indexOf(document.activeElement)+(k==="arrowup"?-1:1)+items.length)%items.length].focus();
+        return;
+      }
+    }
     if (
       (k === "m" && $("veil").className === "atlas") ||
       ((k === "escape" || k === "e") && !$("veil").hidden && $("veil").className === "portrait") ||

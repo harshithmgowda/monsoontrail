@@ -1,0 +1,69 @@
+/* Brass rules, deep green and cream paper for the field journal. */
+body:has(#veil.paused:not([hidden]), #veil.atlas:not([hidden])) #hud { visibility:hidden }
+#veil.paused { display:block; backdrop-filter:none; background:linear-gradient(0deg,#030e0dd9,transparent 34%); --nav:clamp(300px,29vw,470px) }
+.paused article {
+  position:absolute; inset:0 auto 0 0; width:var(--nav); max-height:100%; text-align:left;
+  padding:3.6vh clamp(20px,2vw,36px); border:0; border-right:1px solid #e7c87796;
+  display:flex; flex-direction:column; box-shadow:8px 0 50px #07100888;
+  background:radial-gradient(ellipse at 10% 5%,#29443a99,transparent 70%),linear-gradient(#071916ed,#04120ffb),url(title.png) left/cover;
+}
+.pauseTitle {display:flex; gap:1.1vw; align-items:center; padding-bottom:2.5vh; border-bottom:1px solid #dbb4626b}
+.pauseTitle svg {width:clamp(36px,5.8vh,65px);color:#ebc479}
+.pauseTitle h2 {font:500 clamp(16px,1.52vw,26px)/1.3 C,Georgia;color:#fff0ca;letter-spacing:.025em;margin:4px 0 0}
+.paused small,.mapGuide small,.speaking {font:bold clamp(9px,.74vw,13px) Arial;letter-spacing:.23em;text-transform:uppercase;color:#ebc47d}
+#pauseList {margin:2vh 0;flex:auto;display:grid;grid-template-rows:repeat(9,1fr)}
+#pauseList button {width:100%;display:flex;gap:1em;align-items:center;padding:.42em .7em;text-align:left;
+  border:1px solid transparent;font:500 clamp(14px,2.13vh,25px) C,Georgia;letter-spacing:.055em;color:#f5e8cb}
+#pauseList svg {width:1.08em;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;color:#cea966}
+#pauseList kbd {margin-left:auto;font:11px Arial;border:1px solid #e1c68966;border-radius:3px;padding:3px 6px;color:#dfc99a}
+#pauseList button:is(:hover,:focus), #pauseTools button:is(:hover,:focus) {outline:none;background:linear-gradient(95deg,#c7862770,#e8c16e09);border-block-color:#efc4728f;color:#ffdfa2}
+#pauseList:has(button:hover) button:focus:not(:hover) {background:none;border-color:transparent}
+#pauseTools {display:grid;grid-template-columns:1fr 1fr;gap:.4vh .5vw;border-top:1px solid #dbb4626b;padding-top:1.4vh}
+#pauseTools button {width:100%;font:clamp(11px,1.57vh,16px) Georgia;letter-spacing:.045em;padding:.72vh .3em;text-align:left;color:#ebdcc0;border:1px solid transparent}
+#pauseTools button:last-child {grid-column:span 2;letter-spacing:.15em;font:clamp(11px,1.5vh,16px) C,Georgia;text-align:center;border-top-color:#e9bc6740;margin-top:.45vh;color:#e6c582}
+#pauseField {position:fixed;left:calc(var(--nav) + 4vw);right:4vw;bottom:5vh;text-shadow:0 2px 5px #000,0 1px 14px #000;pointer-events:none}
+#pauseField h2 {margin:.6vh 0;color:#fff4da;font-size:clamp(21px,3.9vh,48px)}
+#pauseField p {margin:.3vh 0 1.8vh;font:clamp(14px,2.1vh,23px)/1.3 Georgia;color:#fff5df}
+.pauseStats {font:clamp(11px,1.55vh,17px) Georgia;letter-spacing:.05em;color:#efdbaf}
+.pauseProgress {background:#ffe2a955;width:min(28vw,350px);height:2px;margin-bottom:1.3vh}
+.pauseProgress i {display:block;height:100%;background:#ffd779}
+@media(max-width:620px){#pauseField{display:none}.paused article{width:100%}}
+#storyUI.storyDlgMode {background:linear-gradient(transparent 47%,#030806c9);padding-bottom:3vh}
+.dlgBox {width:min(850px,94%);max-height:60vh;overflow-y:auto;padding:1.9vh 2vw;background:linear-gradient(110deg,#071b18f5,#100f0ce8)}
+.dlgText {font-size:clamp(15px,2.3vh,23px);min-height:2em;margin-bottom:1vh}
+.dlgHead {padding-bottom:1vh;margin-bottom:1vh}
+.dlgHead small {font-size:10px}
+.dlgEmblem {width:32px;height:32px}
+.jnFoot {flex-wrap:wrap;padding:9px}
+#jnRead {background:#194238;color:#ffebae}
+#photoBar {border-radius:4px;width:max-content;max-width:96vw;flex-wrap:wrap;justify-content:center}
+#photoBar button:disabled {cursor:progress}
+@media(max-height:620px){.dlgBox{max-height:53vh}.dlgHead small{display:none}.dlgFoot{gap:3px}.dlgChoice{padding:6px}.jnFoot button{padding:6px 9px}}
+
+#veil.atlas {background:#101f1b;backdrop-filter:none}
+.atlas article {display:grid;grid-template-columns:clamp(238px,23vw,370px) 1fr;max-height:none;width:100%;height:100%;padding:0;border:0;overflow:hidden}
+.mapGuide {text-align:left;padding:4vh 1.8vw;background:radial-gradient(ellipse at 0 20%,#203d32,transparent 88%),#081915;border-right:1px solid #d0b679;overflow:auto}
+.mapGuide h2 {font-size:clamp(18px,2vw,32px);margin:.7vh 0 2.8vh;color:#ffe6b1}
+.mapGuide section {border-block:1px solid #cfb56d70;padding:2.2vh 0}
+.mapGuide h3 {font:500 clamp(16px,1.46vw,26px) C,Georgia;margin:1vh 0;color:#fff3d7}
+.mapGuide p {font:clamp(14px,1.16vw,20px)/1.45 Georgia;margin:1vh 0}
+#mapDistance {font:clamp(12px,1vw,18px) Georgia;color:#ffd987}
+.cartKey,#mapbar {display:grid;grid-template-columns:1fr 1fr;gap:1vh .55vw;margin:2.4vh 0}
+.cartKey {font:clamp(12px,1vw,17px) Georgia;color:#d9ccac}
+.cartKey span:nth-child(2){color:#ffd259}.cartKey span:nth-child(3){color:#ff9075}
+#mapbar button,#zoomKeys button {font:clamp(12px,1vw,17px) Georgia;letter-spacing:.01em;padding:.95vh .25em;border:1px solid #c5aa6457;width:100%;background:#03161480}
+#mapbar button:hover,#zoomKeys button:hover {background:#9f712c59;border-color:#eec675}
+#mapbar button:last-child {grid-column:span 2;color:#ffd67b}
+.mapGuide .mapHelp{font-size:clamp(12px,1vw,16px);color:#c0c9b6}
+.mapFrame {position:relative;min-width:0;min-height:0}
+.mapFrame #atlas {width:100%;height:100%;position:absolute;inset:0;touch-action:none}
+#zoomKeys {position:absolute;bottom:4%;right:3%;background:#061a16e8;display:flex;flex-direction:column-reverse}
+#zoomKeys button {width:39px;height:40px;font-size:22px;padding:0}
+@media(max-height:650px){.mapGuide{padding:2.2vh 1.7vw}.cartKey,#mapbar{margin:1.9vh 0}.mapGuide section{padding:1.5vh 0}}
+@media(max-width:660px){.atlas article{grid-template-columns:1fr;grid-template-rows:1fr 170px}.mapGuide{grid-row:2;padding:9px 14px}.mapGuide h2,.mapGuide>small,.cartKey,.mapHelp{display:none}.mapGuide section{border:0;padding:0}#mapbar{grid-template-columns:repeat(4,1fr)}}
+body:has(#film:not([hidden]),#storyUI:not([hidden]),#cutVideo,#veil:not([hidden]),#photoBar:not([hidden]),#cover:not([hidden])) #storyToasts {display:none}
+#photoBar button {white-space:nowrap}
+#renderSize {display:block;color:#e9cf8e;letter-spacing:.05em;font:13px Georgia}
+.nextLeg {text-align:left;padding:2vh 1.2rem;border-block:1px solid #dfbd7855;margin:2vh 0 3vh;background:#11282077}
+.nextLeg h3 {margin:.5em 0 .3em;color:#f1d9a2;font:21px C,Georgia}
+.nextLeg p {margin:0;font:16px/1.5 Georgia}
