@@ -2620,10 +2620,14 @@ function community(dt) {
       target = rest || a.returning ? a.home : a.work;
     let gap = dist(a, target),
       moving = false;
-    if (d < 2.4) {
+    if (d < 2.1) {
       a.state = "Talking";
       o.rotation.y = atan2(p.x - a.x, p.z - a.z);
-      if (!focus && p.mode === "foot" && !blocking)
+      // Never hijack E from horses, boats, Story targets, or when player isn't facing the villager!
+      const toX = (a.x - p.x) / max(0.01, d), toZ = (a.z - p.z) / max(0.01, d);
+      const facing = toX * -sin(yaw) + toZ * -cos(yaw);
+      const inStoryTarget = !!storyEngine?.getActiveHudMission?.()?.obj && (p.story?.activeMissionId && !p.vault);
+      if (!focus && p.mode === "foot" && !blocking && facing > 0.45 && !(inStoryTarget && d > 1.5))
         focus = ["Speak to " + a.name, () => greet(a)];
     } else if (gap < 0.32 || a.wait > time) {
       a.state = rest
@@ -8509,7 +8513,14 @@ document.addEventListener("pointerlockchange", () => {
     }
   } else if (wasLocked) {
     wasLocked = false;
-    if (active) pause();
+    if (
+      active &&
+      $("veil").hidden &&
+      !storyEngine?.isOverlayOpen?.() &&
+      !storyEngine?.isCutsceneActive?.() &&
+      !storyEngine?.isPhotoMode?.()
+    )
+      pause();
   }
 });
 function equip(n) {
@@ -8799,6 +8810,7 @@ onkeydown = (e) => {
   if (!active) {
     if (
       (k === "m" && $("veil").className === "atlas") ||
+      ((k === "escape" || k === "e") && !$("veil").hidden && $("veil").className === "portrait") ||
       (k === "escape" && !$("veil").hidden)
     )
       close();
@@ -8849,7 +8861,7 @@ onkeydown = (e) => {
   }
   if (k === "m") atlas();
   if (k === "i" || k === "tab") inventory();
-  if (k === "e" && focus) {
+  if (k === "e" && focus && $("veil").hidden && !storyEngine?.isOverlayOpen()) {
     action = time + 0.68;
     focus[1]();
     focus = null;
@@ -8866,7 +8878,14 @@ onkeyup = (e) => {
   }
 };
 onblur = () => {
-  if (active && !storyEngine?.isCutsceneActive()) pause();
+  if (
+    active &&
+    $("veil").hidden &&
+    !storyEngine?.isOverlayOpen?.() &&
+    !storyEngine?.isCutsceneActive?.() &&
+    !storyEngine?.isPhotoMode?.()
+  )
+    pause();
 };
 quality = prefs.quality ?? 2;
 vol = prefs.vol ?? 0.45;

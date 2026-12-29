@@ -93,8 +93,8 @@ export const MISSIONS = [
     },
     objectives: [
       { id: "c1m1_explore", type: "reach", text: "Walk to the village market lantern", x: -25.5, z: -2.0, r: 4.5, label: "Village Square" },
-      { id: "c1m1_talk", type: "talk", text: "Speak with the mysterious merchant Devendra", x: -21.2, z: -2.2, r: 4.0, npc: "Devendra", dialogue: "devendra_intro", label: "Devendra" },
-      { id: "c1m1_letter", type: "collect", text: "Inspect the sealed packet from Raghav", x: -22.2, z: -0.6, r: 3.4, label: "Sealed Letter", noteTitle: "Raghav's Sealed Letter", noteText: "“Veer, if this reaches you before the rains lift, know I did not lose my way. The old kings hid a shared sea-to-mountain route between Malabar, the Sahyadri passes, and Vijayanagara. Find my journal beneath our house rafters, trust the harbour pilots, and finish the chart.”" },
+      { id: "c1m1_talk", type: "talk", text: "Speak with the mysterious merchant Devendra", x: -27.8, z: -1.6, r: 5.2, npc: "Devendra", dialogue: "devendra_intro", label: "Devendra" },
+      { id: "c1m1_letter", type: "collect", text: "Inspect the sealed packet from Raghav", x: -26.8, z: -2.2, r: 4.2, label: "Sealed Letter", noteTitle: "Raghav's Sealed Letter", noteText: "“Veer, if this reaches you before the rains lift, know I did not lose my way. The old kings hid a shared sea-to-mountain route between Malabar, the Sahyadri passes, and Vijayanagara. Find my journal beneath our house rafters, trust the harbour pilots, and finish the chart.”" },
       { id: "c1m1_read", type: "journal", text: "Open your Journal (J) to read the letter", x: -22.2, z: -0.6, r: 999, label: "Open Journal (J)" },
     ],
   },
@@ -806,16 +806,17 @@ export function createStoryEngine(api) {
 
   // ---- Overlay Helper (Full-screen dark translucent antique-gold UI screens) ----
   function getStoryOverlay() {
-    try { document.exitPointerLock?.(); } catch {}
     const v = document.getElementById("veil");
     if (v) v.hidden = true;
     let ov = document.getElementById("storyUI");
     if (!ov) {
       ov = document.createElement("div");
       ov.id = "storyUI";
-      ov.hidden = true;
       document.body.appendChild(ov);
     }
+    ov.hidden = false;
+    // Exit pointer lock AFTER ov.hidden=false so pointerlockchange knows an overlay is open & won't trigger pause()!
+    try { document.exitPointerLock?.(); } catch {}
     return ov;
   }
   function closeStoryOverlay() {
@@ -1267,11 +1268,13 @@ export function createStoryEngine(api) {
     const cur = m.objectives.find((o) => !done.includes(o.id));
     if (!cur) return;
 
+    // Note: Story objectives always win focus priority cleanly over ambient wandering villagers!
     const d = dist(p, cur);
+    const interactR = Math.max(cur.r || 4.0, cur.type === "talk" ? 5.2 : 4.2);
     if ((cur.type === "reach" || cur.type === "discover") && d < cur.r) {
       if (!st.discoveredLocations.includes(cur.label)) st.discoveredLocations.push(cur.label);
       completeMissionObjective(m.id, cur.id);
-    } else if ((cur.type === "talk" || cur.type === "inspect" || cur.type === "collect" || cur.type === "puzzle" || cur.type === "decision") && d < cur.r) {
+    } else if ((cur.type === "talk" || cur.type === "inspect" || cur.type === "collect" || cur.type === "puzzle" || cur.type === "decision") && d < interactR) {
       const label =
         cur.type === "talk" ? "Talk to " + cur.npc
         : cur.type === "inspect" ? "Inspect " + cur.label
