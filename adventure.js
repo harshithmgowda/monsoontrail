@@ -3833,6 +3833,14 @@ function menu() {
   }
   button("Settings", () => settings(close), box);
   button("Controls", () => controls(close), box);
+  const fullMenuBtn = button(
+    document.fullscreenElement || document.webkitFullscreenElement
+      ? "Exit Fullscreen"
+      : "Fullscreen",
+    toggleFull,
+    box,
+  );
+  fullMenuBtn.id = "menuFull";
 }
 function controls(back) {
   panel(
@@ -4363,7 +4371,8 @@ $("sound").onclick = () => {
   audio();
   volume(vol ? 0 : 0.45);
 };
-function toggleFull() {
+function toggleFull(e) {
+  e?.stopPropagation?.();
   const el = document.documentElement;
   const isFull = document.fullscreenElement || document.webkitFullscreenElement;
   try {
@@ -4371,7 +4380,31 @@ function toggleFull() {
     else (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {});
   } catch {}
 }
+function syncFullUI() {
+  const isFull = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const label = isFull ? "EXIT FULLSCREEN" : "FULLSCREEN";
+  const tip = isFull ? "Exit fullscreen" : "Enter fullscreen";
+  const hf = document.getElementById("hudFull");
+  if (hf) hf.textContent = isFull ? "⤓" : "⛶";
+  const fBtn = document.getElementById("full");
+  if (fBtn) {
+    fBtn.title = tip;
+    fBtn.setAttribute("aria-label", tip);
+    const sp = fBtn.querySelector("span");
+    if (sp) sp.textContent = " " + label;
+  }
+  const lf = document.getElementById("loadFull");
+  if (lf) {
+    lf.title = tip;
+    const sp = lf.querySelector("span");
+    if (sp) sp.textContent = label;
+  }
+  const mf = document.getElementById("menuFull");
+  if (mf) mf.textContent = isFull ? "Exit Fullscreen" : "Fullscreen";
+}
 $("full").onclick = toggleFull;
+const _lf = document.getElementById("loadFull");
+if (_lf) _lf.onclick = toggleFull;
 
 const group = (parent = scene, x = 0, y = 0, z = 0) => {
   let o = new T.Group();
@@ -8393,12 +8426,9 @@ const hudFull = button("⛶", toggleFull, $("tools"));
 hudFull.id = "hudFull";
 hudFull.title = "Toggle fullscreen";
 hudFull.setAttribute("aria-label", "Toggle fullscreen");
-document.addEventListener("fullscreenchange", () => {
-  const isFull = !!(document.fullscreenElement || document.webkitFullscreenElement);
-  hudFull.textContent = isFull ? "⤓" : "⛶";
-  $("full").title = isFull ? "Exit fullscreen" : "Enter fullscreen";
-  $("full").setAttribute("aria-label", isFull ? "Exit fullscreen" : "Enter fullscreen");
-});
+document.addEventListener("fullscreenchange", syncFullUI);
+document.addEventListener("webkitfullscreenchange", syncFullUI);
+syncFullUI();
 button("Ⅱ", pause, $("tools"));
 $("buttons").textContent = "Loading journey…";
 loadPeople().catch((e) => {
