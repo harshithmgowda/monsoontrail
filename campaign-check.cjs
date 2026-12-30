@@ -29,7 +29,8 @@ const {pathToFileURL}=require("node:url");
   const seen=[];
   for(const m of MISSIONS) {
     await page.waitForTimeout(800);
-    for(const obj of m.objectives) {
+    const mainObjs = m.objectives.filter(o => !o.optional);
+    for(const obj of mainObjs) {
       const result=await page.evaluate(o=>{
         const skip=()=>{if(!film.hidden||document.querySelector("#cutVideo video[src]")) key(" ")};
         skip();
@@ -46,8 +47,8 @@ const {pathToFileURL}=require("node:url");
           if(!hint.textContent)throw Error(o.id+" no focus at "+state().x+","+state().z);
           key("e");
           if(o.type==="talk"){
-            for(let i=0;!document.querySelector(".dlgChoice")&&i<6;i++)dlgFoot.firstElementChild.click();
-            document.querySelector(".dlgChoice").click();dlgFoot.firstElementChild.click();
+            for(let i=0;!document.querySelector(".dlgChoice:not(:disabled)")&&i<6;i++)dlgFoot.firstElementChild.click();
+            document.querySelector(".dlgChoice:not(:disabled)").click();dlgFoot.firstElementChild.click();
           }
           if(o.type==="puzzle"){
             const pick=n=>[...document.querySelectorAll(".pzBtns button")].find(el=>el.textContent===n).click();
@@ -56,6 +57,7 @@ const {pathToFileURL}=require("node:url");
             o.puzzle.order.forEach(pick);
           }
           if(o.type==="decision") document.querySelector('[data-end="scholar"]').click();
+          if(o.type==="dedication") document.querySelector('[data-ded="villages"]').click();
         }
         const clip=document.querySelector("#cutVideo video[src]")?.getAttribute('src') || (!film.hidden ? "engine:"+o.id:null);
         skip();
@@ -65,13 +67,20 @@ const {pathToFileURL}=require("node:url");
       assert(result.s.completedObjectives[m.id]?.includes(obj.id),obj.id+" "+result.hint);
     }
     console.log(m.id,m.title,"OK");
-    if(m!==MISSIONS.at(-1))await page.evaluate(()=>mcNext.click());
+    if(m.id==="c5_m3") await page.evaluate(()=>endCh6.click());
+    else if(m!==MISSIONS.at(-1)) await page.evaluate(()=>mcNext.click());
   }
   const s=await page.evaluate(()=>state().story);
-  console.log(s.completedMissions.length,s.fragments,s.ending,seen);
-  assert.equal(s.completedMissions.length,18);
+  console.log(s.completedMissions.length,s.fragments,s.ending,s.dedication,Object.keys(s.relationships||{}).length,seen);
+  assert.equal(s.completedMissions.length,21);
   assert.equal(s.fragments.length,3);
   assert.equal(s.ending,"scholar");
+  assert.equal(s.dedication,"villages");
+  assert(s.achievements.shared_road,"shared_road achievement missing");
+  assert(s.achievements.complete_journey,"complete_journey achievement missing");
+  assert((s.relationships?.Devendra||0)>0,"Devendra relationship not tracked");
+  assert((s.relationships?.Shilpa||0)>0,"Shilpa relationship not tracked");
+  assert((s.relationships?.Indira||0)>0,"Indira relationship not tracked");
   assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

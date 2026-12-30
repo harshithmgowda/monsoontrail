@@ -3066,6 +3066,7 @@ function pause() {
       <h2>${current.title}</h2><p>${current.obj}</p>
       <div class="pauseProgress"><i style="width:${100*count/total}%"></i></div>
       <div class="pauseStats">${count} / ${total} missions &nbsp; · &nbsp; ${p.silver} silver &nbsp; · &nbsp; ${p.honor} honor</div>
+      <div class="pauseDev">Developer · Harshith Gowda M · 8088824558 · harshithm140@gmail.com</div>
     </aside>`, null);
   $("veil").className = "paused";
   document.querySelector("article > h2").remove();
@@ -3413,6 +3414,7 @@ function damagePlayer(dmg, label = "Strike") {
   p.hp = max(0, p.hp - actual);
   if (!blocking) say(label + " · " + p.hp + " vitality");
   if (!p.hp) {
+    if (storyEngine?.onPlayerDefeated?.()) return;
     p.x = p.x > 40 ? 57 : -26;
     p.z = 0;
     p.mode = "foot";
@@ -8819,7 +8821,7 @@ function loop(now) {
     const sm = storyEngine?.getActiveHudMission();
     const unread = p.story?.journalUnread ? " · 📜" : "";
     $("objective").innerHTML = sm
-      ? "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + (sm.total ? " · " + sm.step + "/" + sm.total : "") + unread + "</small>" + sm.title + "<div style='font:12px Georgia;color:#e8d8b6;margin-top:2px'>" + sm.obj + "</div>"
+      ? "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + (sm.total ? " · " + sm.step + "/" + sm.total : "") + unread + "</small>" + sm.title + "<div style='font:12px Georgia;color:#e8d8b6;margin-top:2px'>" + sm.obj + "</div>" + (sm.optional ? "<div class='optHud'>◇ Optional · " + sm.optional + "</div>" : "")
       : "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + unread + "</small>" + (pin ? "Custom marker" : objective());
   }
   $("hint").textContent = focus ? "E   ·   " + focus[0] : "";

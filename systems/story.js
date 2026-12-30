@@ -1,6 +1,7 @@
 // systems/story.js
 // Complete Story Mode engine for The Monsoon Trail: Echoes of Bharat
-// Data-driven 5 Chapters, 18 playable missions, branching typewriter dialogue,
+// Data-driven 6 Chapters, 21 playable missions, branching reactive dialogue,
+// NPC relationship tiers, optional objectives, failure/retry checkpoints,
 // persistent Journal, Achievements, Honor reactions, Free Roam isolation,
 // Demo Experience mode, Photo Mode, and validated save/checkpoint persistence.
 
@@ -70,6 +71,19 @@ export const CHAPTERS = [
     unlockText: "Complete Chapter IV — The Lost Kingdom",
     requires: "ch4",
   },
+  {
+    id: "ch6",
+    num: "VI",
+    title: "The Shared Road",
+    region: "Eastern Frontier & Hampi",
+    desc: "Ride east beyond the palace walls to Honnegrove, Hampi, and Santepura. Witness how your choice shapes the living settlements and dedicate the final lantern.",
+    art: "title.png",
+    tint: "linear-gradient(135deg, rgba(16,46,38,0.54), rgba(52,32,12,0.78))",
+    reward: "Seal of the Open Road",
+    achievement: "shared_road",
+    unlockText: "Complete Chapter V — Echoes of Bharat",
+    requires: "ch5",
+  },
 ];
 
 export const MISSIONS = [
@@ -96,6 +110,7 @@ export const MISSIONS = [
       { id: "c1m1_talk", type: "talk", text: "Speak with the mysterious merchant Devendra", x: -27.8, z: -1.6, r: 3.6, npc: "Devendra", dialogue: "devendra_intro", label: "Devendra" },
       { id: "c1m1_letter", type: "collect", text: "Inspect the sealed packet from Raghav", x: -26.8, z: -2.2, r: 2.6, label: "Sealed Letter", noteTitle: "Raghav's Sealed Letter", noteText: "“Veer, if this reaches you before the rains lift, know I did not lose my way. The old kings hid a shared sea-to-mountain route between Malabar, the Sahyadri passes, and Vijayanagara. Find my journal beneath our house rafters, trust the harbour pilots, and finish the chart.”" },
       { id: "c1m1_read", type: "journal", text: "Open your Journal (J) to read the letter", x: -22.2, z: -0.6, r: 999, label: "Open Journal (J)" },
+      { id: "c1m1_opt_pier", optional: true, type: "discover", text: "Check the storm warning at the village pier", x: -34, z: 0, r: 4.5, label: "Village Pier", silver: 10, honor: 6, noteTitle: "Storm Warning at the Pier", noteText: "Fishermen lashed every oar double before dusk—the toll patrol withdrew inland fearing the gale." },
     ],
   },
   {
@@ -119,6 +134,7 @@ export const MISSIONS = [
       { id: "c1m2_keepsake", type: "inspect", text: "Inspect Raghav's brass compass keepsake", x: -28.35, z: -9, r: 1.65, homeOffset: -0.55, label: "Compass Keepsake", noteTitle: "Father's Brass Compass", noteText: "Its needle has been inked with three tiny symbols: a moon wave, a cloud drop, and a golden sun disc." },
       { id: "c1m2_ledger", type: "inspect", text: "Examine the historical trade ledger", x: -29.7, z: -9, r: 1.5, homeOffset: -0.55, label: "Trade Ledger", noteTitle: "Old Survey Ledger", noteText: "Entries mark spices hauled from Malabar piers to Sahyadri bridges before entering Vijayanagara’s southern arch—signed R.C., 1519." },
       { id: "c1m2_journal", type: "collect", text: "Recover Raghav's hidden journal", x: -30.48, z: -9, r: 1.65, homeOffset: 0.05, label: "Hidden Journal", noteTitle: "The Cartographer's Journal", noteText: "Half its pages are torn, leaving three blanks marked: Malabar Fragment, Sahyadri Fragment, and Vijayanagara Fragment." },
+      { id: "c1m2_opt_chest", optional: true, type: "inspect", text: "Inspect the weathered travel satchel by the hearth", x: -27.2, z: -9, r: 1.5, homeOffset: -0.35, label: "Travel Satchel", silver: 10, honor: 5, noteTitle: "Childhood Sketch", noteText: "A charcoal sketch of Veer and Raghav watching monsoon clouds roll off the harbour breakwater." },
     ],
   },
   {
@@ -142,6 +158,7 @@ export const MISSIONS = [
       { id: "c1m3_elder", type: "talk", text: "Speak with Elder Meera near the pier", x: -34, z: 0, r: 4.5, npc: "Meera", dialogue: "meera_ch1", label: "Elder Meera" },
       { id: "c1m3_supplies", type: "collect", text: "Collect travelling supplies at the market stall", x: -20.5, z: 1.5, r: 3.6, label: "Travel Supplies" },
       { id: "c1m3_route", type: "reach", text: "Reach the coastal road signpost west of the stalls", x: -37.2, z: -1.5, r: 4.4, label: "Malabar Road" },
+      { id: "c1m3_opt_lantern", optional: true, type: "inspect", text: "Check the harbour lantern post for departed dhows", x: -39.5, z: 1.8, r: 4.0, label: "Harbour Post", silver: 12, honor: 6, noteTitle: "Departed Dhow Tally", noteText: "Three pepper dhows slipped out before the gale, flying green pilot pennants bound south for Pepper Quay." },
     ],
   },
 
@@ -166,6 +183,7 @@ export const MISSIONS = [
     objectives: [
       { id: "c2m1_harbour", type: "discover", text: "Survey the timber harbour jetty", x: -41, z: 0, r: 5.5, label: "Malabar Jetty" },
       { id: "c2m1_fishing", type: "discover", text: "Sail south to the fishing village jetty", x: -108, z: 125, r: 9.5, label: "Fishing village pier" },
+      { id: "c2m1_opt_bell", optional: true, type: "inspect", text: "Examine the harbour pilot marker on the shore", x: -36, z: 12, r: 4.8, label: "Pilot Marker", silver: 15, honor: 6, noteTitle: "Malabar Tide Marker", noteText: "Carved grooves mark safe spring-tide draft heights for boats crossing to Tide Isle." },
     ],
   },
   {
@@ -182,6 +200,7 @@ export const MISSIONS = [
     objectives: [
       { id: "c2m2_find", type: "reach", text: "Follow the south quay path to Devi's stall", x: -18, z: 41, r: 5.5, label: "Pepper Quay" },
       { id: "c2m2_talk", type: "talk", text: "Question Devi about Raghav's expedition", x: -18, z: 41, r: 5.2, npc: "Devi", dialogue: "devi_malabar", label: "Devi" },
+      { id: "c2m2_opt_spices", optional: true, type: "inspect", text: "Inspect the clove tally board behind Pepper Quay", x: -14, z: 38, r: 4.5, label: "Clove Tally Board", silver: 15, honor: 5, noteTitle: "Pepper Quay Tally", noteText: "Two sacks marked ‘R.C.’ were paid in full—refuting royal rumors that Raghav fled with debts." },
     ],
   },
   {
@@ -219,6 +238,7 @@ export const MISSIONS = [
     objectives: [
       { id: "c2m4_reach", type: "reach", text: "Cross by boat or swim to Tide Isle", x: -66, z: 0, r: 9.0, label: "Tide Isle" },
       { id: "c2m4_puzzle", type: "puzzle", text: "Read the pilot’s carvings on the Tide Dial", x: -69, z: 0, r: 5.5, label: "Tide Dial", puzzle: { title: "Malabar Tide Dial", prompt: "“We set out when the pale disc rises. The swell carries us, and a single light in the north guides us home.”", order: ["Moon", "Wave", "Star"], options: ["Wave", "Star", "Moon"] } },
+      { id: "c2m4_opt_cove", optional: true, type: "discover", text: "Check the western landing stones on Tide Isle", x: -72, z: 4, r: 5.0, label: "Western Cove", silver: 20, honor: 8, noteTitle: "Landing Stone Inscription", noteText: "Pilots etched the names of drowned deckhands into the basalt here so none sail forgotten." },
     ],
   },
 
@@ -243,6 +263,7 @@ export const MISSIONS = [
     objectives: [
       { id: "c3m1_bridge", type: "discover", text: "Step onto King's Bridge", x: 36.8, z: 0, r: 6.5, label: "King's Bridge" },
       { id: "c3m1_falls", type: "discover", text: "Observe the Sahyadri Waterfall from the north bank", x: 30, z: -8, r: 4.2, label: "Sahyadri Falls" },
+      { id: "c3m1_opt_arch", optional: true, type: "inspect", text: "Inspect the stone abutment south of King's Bridge", x: 36.8, z: 7, r: 4.8, label: "Bridge Abutment", silver: 15, honor: 6, noteTitle: "Mason's Flood Notch", noteText: "A dry-stone guild mark shows the bridge was rebuilt twice by hill villages without royal tax funds." },
     ],
   },
   {
@@ -260,6 +281,7 @@ export const MISSIONS = [
       { id: "c3m2_camp", type: "reach", text: "Reach Kannan's forest camp", x: 21, z: 0, r: 5.0, label: "Forest Camp" },
       { id: "c3m2_talk", type: "talk", text: "Speak with Forest Keeper Kannan", x: 21, z: 0, r: 4.5, npc: "Kannan", dialogue: "kannan_ch3", label: "Kannan" },
       { id: "c3m2_stone", type: "inspect", text: "Inspect the overgrown survey cairn", x: 25, z: -10, r: 4.5, label: "Survey Cairn", noteTitle: "Carved Survey Stone", noteText: "“Cloud brings drop, drop swells river. Follow the flood-mark stone below the gorge.”" },
+      { id: "c3m2_opt_grove", optional: true, type: "inspect", text: "Find Raghav's dry-season fire ring", x: 18, z: -8, r: 4.5, label: "Old Fire Ring", silver: 15, honor: 7, noteTitle: "Charred Pine Stick", noteText: "A brass surveyor's ferrule still rests beside cold ash—Raghav camped here waiting out the June squalls." },
     ],
   },
   {
@@ -338,6 +360,7 @@ export const MISSIONS = [
     objectives: [
       { id: "c4m2_talk", type: "talk", text: "Speak with historian Revati", x: 68, z: 0, r: 4.2, npc: "Revati", dialogue: "revati_ch4", label: "Revati" },
       { id: "c4m2_pillar", type: "inspect", text: "Study the inscribed temple colonnade pillar", x: 86, z: 5.2, r: 4.5, label: "Inscribed Pillar", noteTitle: "Pillar Inscription", noteText: "“When tide meets river and sun strikes the eastern hill, the three charts point beyond the crown walls.”" },
+      { id: "c4m2_opt_courtyard", optional: true, type: "inspect", text: "Inspect the oil-lamp alcove near the sanctum steps", x: 90, z: -4.5, r: 4.5, label: "Lamp Alcove", silver: 20, honor: 8, noteTitle: "Sanctum Donor Plate", noteText: "Carved names list salt fishers, hill masons, and caravan drivers—all equal patrons of the open temple." },
     ],
   },
   {
@@ -370,6 +393,7 @@ export const MISSIONS = [
     objectives: [
       { id: "c4m4_capital", type: "discover", text: "Enter the colonnade of Vijayanagara Capital", x: 680, z: 0, r: 12.0, label: "Vijayanagara Capital" },
       { id: "c4m4_secret", type: "collect", text: "Recover Raghav's hidden expedition log & fragment", x: 686, z: -6, r: 6.5, label: "Final Fragment", noteTitle: "Raghav's Expedition Log", noteText: "“The court wanted to seal the route for tolls. I carried the key north to the mountain sanctuary—choose wisely when you find me.”" },
+      { id: "c4m4_opt_arcade", optional: true, type: "discover", text: "Survey the southern market arcade of Vijayanagara", x: 680, z: 18, r: 7.5, label: "Southern Arcade", silver: 25, honor: 10, noteTitle: "Market Guild Chalk", noteText: "Shopkeepers marked every door open to travellers from the west road—proof the people outlived the toll decree." },
     ],
   },
 
@@ -410,6 +434,7 @@ export const MISSIONS = [
     objectives: [
       { id: "c5m2_sanctuary", type: "reach", text: "Enter the sanctuary battlements at Ivory Fort", x: 310, z: -220, r: 10.0, label: "Forgotten Sanctuary" },
       { id: "c5m2_testament", type: "inspect", text: "Read Raghav's final testament beside the altar", x: 310, z: -224, r: 6.0, label: "Final Testament", noteTitle: "Raghav's Final Testament", noteText: "“I stayed among the keepers until the monsoons turned my hair silver. Knowledge belongs neither to tolls nor shadows—Veer, decide what Bharat inherits.”" },
+      { id: "c5m2_opt_overlook", optional: true, type: "discover", text: "Look out across the valley from the west battlement", x: 298, z: -220, r: 6.5, label: "West Battlement", silver: 25, honor: 10, noteTitle: "Sanctuary Ridge View", noteText: "From this parapet, the line from Malabar surf to the eastern highway looks like a single silver thread." },
     ],
   },
   {
@@ -427,11 +452,78 @@ export const MISSIONS = [
       { id: "c5m3_decide", type: "decision", text: "Make the final choice at the Sanctuary Altar", x: 310, z: -222, r: 7.0, label: "Sanctuary Altar" },
     ],
   },
+
+  // ---- CHAPTER VI: The Shared Road (Eastern Frontier Epilogue) ----
+  {
+    id: "c6_m1",
+    chapter: "ch6",
+    num: 1,
+    title: "Honey & Highway",
+    location: "Honnegrove",
+    desc: "Ride east along the straight Royal Highway to Honnegrove. Hear how the road has changed since your choice at the sanctuary and inspect the abandoned toll ledger.",
+    requires: "c5_m3",
+    spawn: { x: 472, z: 0, yaw: 1.57 },
+    reward: { silver: 55, honor: 14, item: "Wax-Sealed Frontier Pass" },
+    collectible: "Honnegrove Toll Notice",
+    cutscene: {
+      eyebrow: "CHAPTER VI · THE SHARED ROAD",
+      line: "Beyond the palace arches, the straight frontier highway opens wide across millet fields, stone workshops, and apiary groves.",
+      cam: [478, 8.2, 16, 504, 2.2, 0],
+    },
+    objectives: [
+      { id: "c6m1_reach", type: "discover", text: "Arrive at Honnegrove along the Royal Highway", x: 500, z: 0, r: 10.0, label: "Honnegrove" },
+      { id: "c6m1_talk", type: "talk", text: "Speak with apiarist Tara about the eastern traffic", x: 500, z: 0, r: 9.0, npc: "Tara", dialogue: "tara_ch6", label: "Tara" },
+      { id: "c6m1_ledger", type: "inspect", text: "Inspect the weathered toll-post ledger", x: 512, z: -8, r: 5.5, label: "Toll Ledger", noteTitle: "Honnegrove Toll Notice", noteText: "Crossed out in thick ochre: ‘No cart carrying grain, salt, or books shall pay at this milestone.’" },
+      { id: "c6m1_opt_hive", optional: true, type: "inspect", text: "Inspect the painted apiary stone beside the road", x: 488, z: 9, r: 5.2, label: "Apiary Stone", silver: 12, honor: 8, noteTitle: "Apiary Season Sign", noteText: "Locals paint amber stripes before rains so passing riders steer quietly past the hives." },
+    ],
+  },
+  {
+    id: "c6_m2",
+    chapter: "ch6",
+    num: 2,
+    title: "Wheels of Stone",
+    location: "Hampi",
+    desc: "Travel northeast to the carved chariot yard at Hampi. Speak with stonecarver Shilpa and align the Chariot Direction Dial left for eastern travellers.",
+    requires: "c6_m1",
+    spawn: { x: 1680, z: -272, yaw: 0 },
+    reward: { silver: 75, honor: 18, item: "Hampi Mason's Token" },
+    collectible: "Chariot Survey Sketch",
+    objectives: [
+      { id: "c6m2_reach", type: "discover", text: "Reach the stone chariot courtyard at Hampi", x: 1680, z: -300, r: 12.0, label: "Hampi" },
+      { id: "c6m2_talk", type: "talk", text: "Speak with stonecarver Shilpa", x: 1680, z: -300, r: 9.5, npc: "Shilpa", dialogue: "shilpa_ch6", label: "Shilpa" },
+      { id: "c6m2_puzzle", type: "puzzle", text: "Align the Chariot Direction Dial at Hampi", x: 1680, z: -308, r: 7.0, label: "Chariot Dial", puzzle: { title: "Hampi Chariot Dial", prompt: "“First the chisel sets the wheel, then the dawn warms the stone, then travellers pass the gate.”", order: ["Wheel", "Sun", "Gate"], options: ["Gate", "Wheel", "Sun"] } },
+      { id: "c6m2_opt_workshop", optional: true, type: "inspect", text: "Inspect the mason's unfinished wheel at Hampi", x: 1694, z: -294, r: 5.5, label: "Unfinished Wheel", silver: 15, honor: 10, noteTitle: "Apprentice Chisel Mark", noteText: "Tiny carved birds line the rim—Shilpa’s apprentices leave one on every wheel built for travellers." },
+    ],
+  },
+  {
+    id: "c6_m3",
+    chapter: "ch6",
+    num: 3,
+    title: "Lanterns of Bharat",
+    location: "Santepura Cloth Market",
+    desc: "Deliver the final copy of your charter to Indira at Santepura and light the frontier dedication lantern concluding Veer's journey.",
+    requires: "c6_m2",
+    spawn: { x: 2448, z: 0, yaw: 1.57 },
+    reward: { silver: 140, honor: 25, item: "Seal of the Open Road" },
+    collectible: "Charter of the Shared Road",
+    cutscene: {
+      eyebrow: "EPILOGUE · SANTEPURA",
+      line: "At the eastern edge of the trade circuit, indigo banners snap gently against warm dusk air as every village prepares a single lantern.",
+      cam: [2454, 9.0, 18, 2484, 2.5, 0],
+    },
+    objectives: [
+      { id: "c6m3_reach", type: "discover", text: "Ride into the Santepura cloth market", x: 2480, z: 0, r: 12.0, label: "Santepura" },
+      { id: "c6m3_talk", type: "talk", text: "Deliver the Charter to Indira", x: 2480, z: 0, r: 9.5, npc: "Indira", dialogue: "indira_ch6", label: "Indira" },
+      { id: "c6m3_dedicate", type: "dedication", text: "Light the eastern lantern and offer your dedication", x: 2480, z: -12, r: 7.0, label: "Frontier Lantern" },
+      { id: "c6m3_opt_hasiru", optional: true, type: "discover", text: "Check the millet-road boundary stone near Hasiru", x: 2270, z: 0, r: 9.0, label: "Hasiru Fork", silver: 20, honor: 12, noteTitle: "Hasiru Milestone", noteText: "Farmers leave the outer millet rows for birds and mark shade trees along the road for foot pilgrims." },
+    ],
+  },
 ];
 
 export const DIALOGUES = {
   devendra_intro: {
     npc: "Devendra",
+    relKey: "Devendra",
     role: "Mysterious Monsoon Traveller",
     lines: [
       { text: "You have Raghav’s eyes. He sewed this letter into the lining of my saddlebag ten rains ago.", speaker: "Devendra" },
@@ -442,6 +534,7 @@ export const DIALOGUES = {
       {
         label: "Thank you, friend. I will protect his work. (+8 Honor)",
         honor: 8,
+        bond: 15,
         decision: "devendra_trust",
         reply: "“Then take the packet resting beside the lantern. Look beneath your own roof before chasing the sea.”",
         journalNote: "Devendra entrusted Raghav's letter after sensing Veer's resolve.",
@@ -449,6 +542,7 @@ export const DIALOGUES = {
       {
         label: "Who sent you? Why wait so long?",
         honor: 0,
+        bond: 5,
         decision: "devendra_caution",
         reply: "“Toll collectors watched every rider out of the capital. Read the letter by the lantern—you will understand.”",
         journalNote: "Devendra warned that royal toll collectors hunted Raghav's chart.",
@@ -456,6 +550,7 @@ export const DIALOGUES = {
       {
         label: "Hand it over and move on before trouble finds us. (−5 Honor)",
         honor: -5,
+        bond: -10,
         decision: "devendra_cold",
         reply: "“Cold words for a son of Raghav. Still, my promise to him is kept. The packet lies beside the stall.”",
         journalNote: "Veer greeted Devendra with suspicion on the stormy evening.",
@@ -464,7 +559,15 @@ export const DIALOGUES = {
   },
   meera_ch1: {
     npc: "Elder Meera",
+    relKey: "Meera",
     role: "Harbour Pilot & Village Elder",
+    reactiveLines: (st, p) => st.decisions.devendra_trust
+      ? [{ text: "Devendra told me you greeted him with grace before he rode north. Your father would be proud of that steadiness.", speaker: "Elder Meera" }]
+      : st.decisions.devendra_cold
+        ? [{ text: "Devendra left looking worn—he said anger still guards your door, Veer. Do not carry that sharpness into Malabar.", speaker: "Elder Meera" }]
+        : p.honor <= -10
+          ? [{ text: "Whispers from the lane travel faster than tidewater. Guard your conduct once you leave home.", speaker: "Elder Meera" }]
+          : [],
     lines: [
       { text: "So the journal finally surfaced. Your father often stood at this pier listening to the western tide before storms.", speaker: "Elder Meera" },
       { text: "Gather provisions at the stalls, then take the western pier road. Malabar holds the first piece he hid.", speaker: "Elder Meera" },
@@ -473,6 +576,7 @@ export const DIALOGUES = {
       {
         label: "I will bring back the truth for every village. (+10 Honor)",
         honor: 10,
+        bond: 15,
         decision: "meera_oath",
         reply: "“Good. When you reach Malabar, speak softly and trust the salt-stained hands, not the gilded toll masters.”",
         journalNote: "Veer swore to preserve the shared route for every village.",
@@ -480,6 +584,7 @@ export const DIALOGUES = {
       {
         label: "What else do you know of his disappearance?",
         honor: 3,
+        bond: 6,
         decision: "meera_inquire",
         reply: "“He sailed west with two sealed brass cylinders. Only one merchant at Pepper Quay still remembers their mark.”",
         journalNote: "Elder Meera pointed Veer toward Pepper Quay in Malabar.",
@@ -488,15 +593,31 @@ export const DIALOGUES = {
   },
   devi_malabar: {
     npc: "Devi",
+    relKey: "Devi",
     role: "Pepper Quay Merchant",
+    reactiveLines: (st, p) => p.honor <= -15
+      ? [{ text: "I heard warnings about your temper before your boots touched the quay. Speak plainly and keep your hands off my scales.", speaker: "Devi" }]
+      : st.decisions.meera_oath
+        ? [{ text: "Meera’s boat runner said Raghav’s boy vowed to keep the sea route free. That buys you a warm cup of ginger tea here.", speaker: "Devi" }]
+        : [],
     lines: [
       { text: "Raghav? Aye, he bought dried cloves and oiled linen here before the sea blockade tightened.", speaker: "Devi" },
       { text: "The night his shipment vanished, a fisherman pulled a waxed manifest up by the north rocks.", speaker: "Devi" },
     ],
     choices: [
       {
+        label: "Share everything—I pledge the guild fair passage once this ends.",
+        minHonor: 15,
+        honor: 14,
+        bond: 20,
+        decision: "devi_ally",
+        reply: "“By the monsoon lamps, you truly speak like Raghav! Take my pilot’s mark—no trader on Pepper Quay will shut a door to you.”",
+        journalNote: "Veer's strong honor earned Devi's lasting guild alliance at Pepper Quay.",
+      },
+      {
         label: "I’ll compensate you for your time and help find the cargo. (+10 Honor)",
         honor: 10,
+        bond: 14,
         decision: "devi_honest",
         reply: "“An honest traveller! Take my quay sketch too—it marks the cove where the tide boat lands.”",
         journalNote: "Devi shared her quay sketch after Veer offered honest help.",
@@ -504,6 +625,7 @@ export const DIALOGUES = {
       {
         label: "Tell me quickly—did the guards take it? (−4 Honor)",
         honor: -4,
+        bond: -10,
         decision: "devi_pushy",
         reply: "“Easy with your tone. Check the north beach yourself if you doubt a merchant’s word.”",
         journalNote: "Devi bristled at Veer's impatience on Pepper Quay.",
@@ -512,7 +634,13 @@ export const DIALOGUES = {
   },
   meera_shipment: {
     npc: "Meera",
+    relKey: "Meera",
     role: "Harbour Pilot",
+    reactiveLines: (st) => st.decisions.devi_ally || st.decisions.devi_honest
+      ? [{ text: "Devi sent word you dealt fairly on the quay. Pilots trust a name that merchants speak warmly.", speaker: "Meera" }]
+      : st.decisions.devi_pushy
+        ? [{ text: "Devi said you rattled her stalls like a toll collector. Remember—fear closes doors faster than storm shutters.", speaker: "Meera" }]
+        : [],
     lines: [
       { text: "The waxed chest never sank—the night tide carried it across the channel straight to Tide Isle.", speaker: "Meera" },
       { text: "Board the moored sailboat with E or swim across the shallows. Remember: moon lifts the tide, wave carries the boat, star brings it home.", speaker: "Meera" },
@@ -521,6 +649,7 @@ export const DIALOGUES = {
       {
         label: "Thank you, Meera. I will share what I recover. (+6 Honor)",
         honor: 6,
+        bond: 12,
         decision: "meera_tide",
         reply: "“Fair winds, Veer. Turn the dial calmly—no haste defeats the sea.”",
         journalNote: "Meera gave the tidal sequence: Moon → Wave → Star.",
@@ -529,15 +658,31 @@ export const DIALOGUES = {
   },
   kannan_ch3: {
     npc: "Kannan",
+    relKey: "Kannan",
     role: "Sahyadri Forest Keeper",
+    reactiveLines: (st, p) => p.honor >= 25
+      ? [{ text: "Even up in the mist we heard of a traveller paying his way along Malabar. Sit near the brazier—the mountain welcomes you.", speaker: "Kannan" }]
+      : p.honor <= -15
+        ? [{ text: "The birds went quiet before you crossed the bridge. Step carefully—these woods keep no patience for raiders.", speaker: "Kannan" }]
+        : [],
     lines: [
       { text: "Your father stayed three rainy seasons watching our sluice stones above the falls.", speaker: "Kannan" },
       { text: "He said kings measure borders in steel, yet the hills measure them in rain. Inspect the cairn north of here.", speaker: "Kannan" },
     ],
     choices: [
       {
+        label: "I swear the sluice markers stay untouched by tax collectors.",
+        minHonor: 25,
+        honor: 15,
+        bond: 22,
+        decision: "kannan_sworn",
+        reply: "“Then the keepers of Sahyadri are your kin. Remember the flood order: Cloud, Drop, River.”",
+        journalNote: "Kannan entrusted the keepers' pledge to Veer above the falls.",
+      },
+      {
         label: "I will tread lightly and guard these groves. (+10 Honor)",
         honor: 10,
+        bond: 14,
         decision: "kannan_respect",
         reply: "“The forest remembers gentle footsteps. Look below the gorge lip once you read the stone.”",
         journalNote: "Kannan respected Veer's pledge to guard the Sahyadri groves.",
@@ -545,6 +690,7 @@ export const DIALOGUES = {
       {
         label: "Show me the fastest shortcut to the fragment.",
         honor: 0,
+        bond: -4,
         decision: "kannan_direct",
         reply: "“Patience keeps travelers alive in the mist. Read the survey cairn north first.”",
         journalNote: "Kannan directed Veer to the northern survey cairn.",
@@ -553,15 +699,31 @@ export const DIALOGUES = {
   },
   revati_ch4: {
     npc: "Revati",
+    relKey: "Revati",
     role: "Royal Temple Historian",
+    reactiveLines: (st, p) => st.decisions.kannan_sworn || st.decisions.kannan_respect
+      ? [{ text: "A forest runner brought a cedar leaf from Kannan—it means you honoured the Sahyadri stones.", speaker: "Revati" }]
+      : p.honor <= -15
+        ? [{ text: "The temple bells ring softly for scholars, not brigands. Keep your blade sheathed inside these walls.", speaker: "Revati" }]
+        : [],
     lines: [
       { text: "Welcome inside the sandstone gate, Veer. Raghav spent whole nights copying the colonnade verses by oil lamp.", speaker: "Revati" },
       { text: "Read the inscribed pillar beside the east wall, then ride to Sun Watch before dusk seals the cipher.", speaker: "Revati" },
     ],
     choices: [
       {
+        label: "I will guard these verses so no palace decree erases them.",
+        minHonor: 35,
+        honor: 16,
+        bond: 22,
+        decision: "revati_ally",
+        reply: "“You carry more than his compass—you carry his conscience. When you reach Sun Watch, trace Tide, River, then Star.”",
+        journalNote: "Revati named Veer guardian of the colonnade rubbings.",
+      },
+      {
         label: "History belongs to all people—I will record it faithfully. (+12 Honor)",
         honor: 12,
+        bond: 14,
         decision: "revati_scholar",
         reply: "“Spoken like your father. May the lamps guide your reading through Vijayanagara.”",
         journalNote: "Revati encouraged Veer to document Vijayanagara's inscriptions.",
@@ -569,9 +731,96 @@ export const DIALOGUES = {
       {
         label: "Did the palace guards threaten my father?",
         honor: 0,
+        bond: 4,
         decision: "revati_guard",
         reply: "“They feared open trade routes they could not tax. That is why he carried the last key north.”",
         journalNote: "Revati explained why the royal court sought to suppress the chart.",
+      },
+    ],
+  },
+  tara_ch6: {
+    npc: "Tara",
+    relKey: "Tara",
+    role: "Forest Apiarist · Honnegrove",
+    reactiveLines: (st) => st.ending === "scholar"
+      ? [{ text: "Riders already carry inked copies of your father’s chart past my hives! Even young cart-boys hum when they pass the empty toll post.", speaker: "Tara" }]
+      : st.ending === "guardian"
+        ? [{ text: "The quiet keepers stopped by yesterday—they say the sanctuary ridge stays hidden and safe, while grain carts roll freely below.", speaker: "Tara" }]
+        : [{ text: "Word says you refused to sit still even after the sanctuary. Good—roads forget their songs when no one walks them.", speaker: "Tara" }],
+    lines: [
+      { text: "Listen for the bees before you gather honey. When the pitch rises, put down the basket—same rule holds for kingdoms.", speaker: "Tara" },
+      { text: "Check the weathered toll ledger east of my hives. You’ll see what your journey changed.", speaker: "Tara" },
+    ],
+    choices: [
+      {
+        label: "May this road always stay sweet for travellers. (+10 Honor)",
+        honor: 10,
+        bond: 15,
+        decision: "tara_blessing",
+        reply: "“Take a jar of wild blossom wax for your satchel. Shilpa in Hampi is waiting by the stone chariot.”",
+        journalNote: "Tara shared blossom wax and news of open grain carts along the Royal Highway.",
+      },
+      {
+        label: "Are the toll men truly gone from the eastern pass?",
+        honor: 3,
+        bond: 8,
+        decision: "tara_inquire",
+        reply: "“Every last pike folded back toward the fort. Read the crossed-out ledger beside the tree line.”",
+        journalNote: "Tara confirmed the Honnegrove toll post stands abandoned.",
+      },
+    ],
+  },
+  shilpa_ch6: {
+    npc: "Shilpa",
+    relKey: "Shilpa",
+    role: "Chariot Stonecarver · Hampi",
+    reactiveLines: (st) => st.decisions.devendra_trust
+      ? [{ text: "Old Devendra stopped by our stone yard on his way west! He told me Raghav’s son kept his oath from the very first storm.", speaker: "Shilpa" }]
+      : [{ text: "So you are the traveller the whole east road talks about. My father cut these wheels—I kept waiting for a chart worthy of them.", speaker: "Shilpa" }],
+    lines: [
+      { text: "Before you ride on to Santepura, align our direction dial north of the chariot so new pilgrims never lose the road in monsoon haze.", speaker: "Shilpa" },
+      { text: "Remember our carving hymn: first the chisel sets the Wheel, then dawn warms the Sun, then travellers pass the Gate.", speaker: "Shilpa" },
+    ],
+    choices: [
+      {
+        label: "Your father’s wheels carry the story further than any crown. (+10 Honor)",
+        honor: 10,
+        bond: 16,
+        decision: "shilpa_praise",
+        reply: "“Keep saying that and I’ll carve a compass bird on your saddle! Align the dial and carry the charter east to Indira.”",
+        journalNote: "Shilpa taught the Chariot Dial order: Wheel → Sun → Gate.",
+      },
+      {
+        label: "Tell me how to reach Santepura before dusk.",
+        honor: 2,
+        bond: 6,
+        decision: "shilpa_route",
+        reply: "“Take the straight road straight through the east bazaar—Indira’s indigo banners catch the wind a mile off.”",
+        journalNote: "Shilpa gave clear directions east along the highway to Santepura.",
+      },
+    ],
+  },
+  indira_ch6: {
+    npc: "Indira",
+    relKey: "Indira",
+    role: "Cloth Market Steward · Santepura",
+    reactiveLines: (st, p) => p.honor >= 50
+      ? [{ text: "We weavers hung fresh indigo outside every stall when runners told us an Honorable traveller was coming from the west!", speaker: "Indira" }]
+      : st.ending === "scholar"
+        ? [{ text: "Our cotton boats will carry your copies all the way down to the coast next season. Raghav’s work breathes again.", speaker: "Indira" }]
+        : [{ text: "Here sits the farthest stall on the eastern road—and somehow the stories of Malabar still reached us before you did.", speaker: "Indira" }],
+    lines: [
+      { text: "A trader once brought indigo through the monsoon and arrived with blue feet. Every road leaves its color on us, Veer.", speaker: "Indira" },
+      { text: "Light the brass dedication lantern just north of the bazaar and decide who you walk this road for.", speaker: "Indira" },
+    ],
+    choices: [
+      {
+        label: "Thank you for keeping the eastern stalls open to everyone. (+12 Honor)",
+        honor: 12,
+        bond: 18,
+        decision: "indira_warm",
+        reply: "“Go light the dusk lantern, friend. Bharat is larger—and kinder—than any single map.”",
+        journalNote: "Indira welcomed Veer at the eastern terminus of the trade circuit.",
       },
     ],
   },
@@ -586,24 +835,33 @@ export const ACHIEVEMENTS = [
   { id: "master_cartographer", icon: "🧭", name: "Master Cartographer", desc: "Unite all three ancient map fragments.", cond: "Collect Malabar, Sahyadri & Vijayanagara fragments (3/3)." },
   { id: "honorable_traveller", icon: "☀", name: "Honorable Traveller", desc: "Walk the monsoon road with great integrity.", cond: "Reach Honor +50 or higher." },
   { id: "treasure_of_history", icon: "💎", name: "Treasure of History", desc: "Gather rare letters, inscriptions, and relics.", cond: "Discover 5+ journal entries or relics." },
-  { id: "complete_journey", icon: "🏆", name: "The Complete Journey", desc: "Complete every single mission in the campaign.", cond: "Complete all 18 story missions." },
   { id: "echoes_of_bharat", icon: "✨", name: "Echoes of Bharat", desc: "Reach the Forgotten Sanctuary and choose Bharat's legacy.", cond: "Complete Chapter V — The Final Choice." },
+  { id: "shared_road", icon: "🪔", name: "Keeper of the Shared Road", desc: "Complete Chapter VI across the Eastern Frontier and light the Santepura lantern.", cond: "Finish all 3 Chapter VI missions." },
+  { id: "complete_journey", icon: "🏆", name: "The Complete Journey", desc: "Complete every single mission in the campaign.", cond: "Complete all 21 story missions." },
 ];
 
 export const NPC_CODEX = [
-  { name: "Veer", role: "Protagonist · Traveller", bio: "Son of missing cartographer Raghav. Sets out across Malabar, Sahyadri, and Vijayanagara to uncover the truth behind an ancient shared route." },
+  { name: "Veer", role: "Protagonist · Traveller", bio: "Son of missing cartographer Raghav. Sets out across Malabar, Sahyadri, Vijayanagara, and the Eastern Frontier to uncover the truth behind an ancient shared route." },
   { name: "Raghav", role: "Missing Royal Cartographer", bio: "Documented the free coastal-to-kingdom trade route before vanishing ten monsoons ago to keep the chart out of toll collectors' hands." },
-  { name: "Devendra", role: "Mysterious Monsoon Merchant", bio: "A weathered courier who carried Raghav's sealed packet through ten stormy seasons to deliver it to Veer." },
-  { name: "Elder Meera", role: "Harbour Pilot · Malabar", bio: "Keeper of coastal tide lore who remembers Raghav's departure and guards the village lanterns." },
-  { name: "Devi", role: "Pepper Quay Trader", bio: "Sharp-eyed spice merchant who last supplied Raghav before his voyage across the strait." },
-  { name: "Kannan", role: "Forest Keeper · Sahyadri", bio: "Steward of the misty mountain groves and the ancient rainwater sluice shrine beside the falls." },
-  { name: "Revati", role: "Historian · Vijayanagara", bio: "Scholar of temple colonnade inscriptions who preserved the final clues pointing north to Ivory Fort." },
+  { name: "Devendra", relKey: "Devendra", role: "Mysterious Monsoon Merchant", bio: "A weathered courier who carried Raghav's sealed packet through ten stormy seasons to deliver it to Veer." },
+  { name: "Elder Meera", relKey: "Meera", role: "Harbour Pilot · Malabar", bio: "Keeper of coastal tide lore who remembers Raghav's departure and guards the village lanterns." },
+  { name: "Devi", relKey: "Devi", role: "Pepper Quay Trader", bio: "Sharp-eyed spice merchant who last supplied Raghav before his voyage across the strait." },
+  { name: "Kannan", relKey: "Kannan", role: "Forest Keeper · Sahyadri", bio: "Steward of the misty mountain groves and the ancient rainwater sluice shrine beside the falls." },
+  { name: "Revati", relKey: "Revati", role: "Historian · Vijayanagara", bio: "Scholar of temple colonnade inscriptions who preserved the final clues pointing north to Ivory Fort." },
+  { name: "Tara", relKey: "Tara", role: "Forest Apiarist · Honnegrove", bio: "Keeper of roadside hives who watches the eastern Royal Highway stay free of toll collectors." },
+  { name: "Shilpa", relKey: "Shilpa", role: "Stonecarver · Hampi", bio: "Daughter of the stone chariot's master mason, guiding travellers east toward Santepura." },
+  { name: "Indira", relKey: "Indira", role: "Cloth Market Steward · Santepura", bio: "Host of the eastern cloth market whose dusk lantern unites the coastal and frontier roads." },
 ];
 
 export function validateStory(raw) {
   if (raw && typeof raw === "object" && raw._v === 1 &&
     ["completedMissions","notes","fragments","dialogueHistory","discoveredLocations"].every(k=>Array.isArray(raw[k])) &&
-    ["completedObjectives","bestTimes","achievements","decisions"].every(k=>raw[k] && typeof raw[k]==="object")) return raw;
+    ["completedObjectives","bestTimes","achievements","decisions"].every(k=>raw[k] && typeof raw[k]==="object")) {
+    raw.relationships = raw.relationships && typeof raw.relationships === "object" ? raw.relationships : {};
+    raw.completedOptional = raw.completedOptional && typeof raw.completedOptional === "object" ? raw.completedOptional : {};
+    raw.failedMission ??= null;
+    return raw;
+  }
   const base = {
     _v: 1,
     mode: "story", // "story" | "freeroam" | "demo"
@@ -611,15 +869,19 @@ export function validateStory(raw) {
     activeMissionId: null,
     completedMissions: [],
     completedObjectives: {}, // missionId -> [objId...]
+    completedOptional: {}, // missionId -> [optId...]
     bestTimes: {}, // missionId -> seconds
     missionStartAt: 0,
     fragments: [], // "malabar", "sahyadri", "vijayanagara"
     notes: [], // [{ title, text, date }]
     decisions: {}, // key -> label
+    relationships: {}, // npcRelKey -> score (-20..100)
     dialogueHistory: [], // [{ speaker, text }]
     achievements: {}, // id -> ISO date string
     discoveredLocations: [],
     ending: null,
+    dedication: null,
+    failedMission: null,
     playtime: 0,
     checkpoint: null,
     journalUnread: false,
@@ -631,10 +893,12 @@ export function validateStory(raw) {
     _v: 1,
     completedMissions: Array.isArray(raw.completedMissions) ? raw.completedMissions : [],
     completedObjectives: raw.completedObjectives && typeof raw.completedObjectives === "object" ? raw.completedObjectives : {},
+    completedOptional: raw.completedOptional && typeof raw.completedOptional === "object" ? raw.completedOptional : {},
     bestTimes: raw.bestTimes && typeof raw.bestTimes === "object" ? raw.bestTimes : {},
     fragments: Array.isArray(raw.fragments) ? raw.fragments : [],
     notes: Array.isArray(raw.notes) ? raw.notes : [],
     decisions: raw.decisions && typeof raw.decisions === "object" ? raw.decisions : {},
+    relationships: raw.relationships && typeof raw.relationships === "object" ? raw.relationships : {},
     dialogueHistory: Array.isArray(raw.dialogueHistory) ? raw.dialogueHistory : [],
     achievements: raw.achievements && typeof raw.achievements === "object" ? raw.achievements : {},
     discoveredLocations: Array.isArray(raw.discoveredLocations) ? raw.discoveredLocations : [],
@@ -664,7 +928,32 @@ export function createStoryEngine(api) {
   function currentObjective() {
     const st = getP()?.story;
     if (!st?.activeMissionId || st.mode === "freeroam") return null;
-    return missionById(st.activeMissionId)?.objectives.find(o => !st.completedObjectives[st.activeMissionId]?.includes(o.id));
+    return missionById(st.activeMissionId)?.objectives.find(o => !o.optional && !st.completedObjectives[st.activeMissionId]?.includes(o.id));
+  }
+  function pendingOptionals(m, st) {
+    if (!m) return [];
+    const doneOpt = st.completedOptional?.[m.id] || [];
+    return m.objectives.filter(o => o.optional && !doneOpt.includes(o.id));
+  }
+  function relationshipScore(key, st = ensure().story) {
+    return Math.max(-20, Math.min(100, st.relationships?.[key] || 0));
+  }
+  function relationshipTier(score) {
+    if (score <= -5) return "Strained";
+    if (score < 10) return "Stranger";
+    if (score < 25) return "Acquaintance";
+    if (score < 45) return "Trusted";
+    return "Sworn Ally";
+  }
+  function adjustRelationship(key, delta) {
+    if (!key || !delta) return;
+    const p = ensure();
+    const st = p.story;
+    st.relationships ??= {};
+    const next = Math.max(-20, Math.min(100, (st.relationships[key] || 0) + delta));
+    st.relationships[key] = next;
+    if (p.bonds) p.bonds[key] = (p.bonds[key] || 0) + delta;
+    showToast("journal", `${key} · Trust ${delta > 0 ? "+" : ""}${delta}`, `${relationshipTier(next)} (${next})`);
   }
   let activeDialogue = null;
   let activeCutscene = null;
@@ -748,6 +1037,7 @@ export function createStoryEngine(api) {
     if (chapterStats("ch2", st).done === 4) unlockAchievement("explorer_of_malabar");
     if (chapterStats("ch3", st).done === 4) unlockAchievement("guardian_of_forest");
     if (chapterStats("ch4", st).done === 4) unlockAchievement("secrets_of_vijayanagara");
+    if (chapterStats("ch6", st).done === 3) unlockAchievement("shared_road");
     if (st.completedMissions.length >= MISSIONS.length) unlockAchievement("complete_journey");
     if (st.ending) unlockAchievement("echoes_of_bharat");
   }
@@ -781,41 +1071,33 @@ export function createStoryEngine(api) {
     devendraMesh.rotation.y = -0.7;
   }
 
-  function syncBeacons() {
-    clearBeacons();
-    const p = ensure();
-    const st = p.story;
-    if (st.mode === "freeroam" || !st.activeMissionId) return;
-    const curObj = currentObjective();
-    if (!curObj) return;
-    if (curObj.id.startsWith("c1m1_")) spawnDevendra(-27.8, -1.6);
-    if (curObj.type === "journal") return;
-    const g = group(scene, curObj.x, floor(curObj.x, curObj.z), curObj.z);
+  function addBeacon(obj, isOptional = false) {
+    const g = group(scene, obj.x, floor(obj.x, obj.z), obj.z);
     const ring = new T.Mesh(
-      new T.TorusGeometry(0.54, 0.016, 8, 28).rotateX(Math.PI / 2),
-      new T.MeshBasicMaterial({ color: 0xf4c455, transparent: true, opacity: 0.72 }),
+      new T.TorusGeometry(isOptional ? 0.42 : 0.54, 0.016, 8, 28).rotateX(Math.PI / 2),
+      new T.MeshBasicMaterial({ color: isOptional ? 0x5ed6be : 0xf4c455, transparent: true, opacity: isOptional ? 0.62 : 0.72 }),
     );
     ring.position.y = 0.08;
     g.add(ring);
     const diam = new T.Mesh(
-      new T.OctahedronGeometry(0.17),
-      new T.MeshBasicMaterial({ color: 0xffe28a, transparent: true, opacity: 0.92 }),
+      new T.OctahedronGeometry(isOptional ? 0.13 : 0.17),
+      new T.MeshBasicMaterial({ color: isOptional ? 0x93f2df : 0xffe28a, transparent: true, opacity: isOptional ? 0.82 : 0.92 }),
     );
-    diam.position.y = 2.65;
+    diam.position.y = isOptional ? 2.2 : 2.65;
     g.add(diam);
     // Physical clues at the marked site, all owned and disposed by this beacon.
-    if (["collect", "inspect"].includes(curObj.type) && !/pillar|stone/.test(curObj.id)) {
+    if (["collect", "inspect"].includes(obj.type) && !/pillar|stone/.test(obj.id)) {
       const clue = new T.Group();
       g.add(clue);
-      const compass = curObj.id === "c1m2_keepsake";
-      const book = /ledger|journal/.test(curObj.id);
-      const supplies = curObj.id === "c1m3_supplies";
+      const compass = obj.id === "c1m2_keepsake";
+      const book = /ledger|journal/.test(obj.id);
+      const supplies = obj.id === "c1m3_supplies";
       const part = (geo, color, y, metalness = 0) => {
-        const obj = new T.Mesh(geo, new T.MeshStandardMaterial({color, metalness, roughness: metalness ? .28 : .78}));
-        obj.castShadow = obj.receiveShadow = true;
-        obj.position.y = y;
-        clue.add(obj);
-        return obj;
+        const mesh = new T.Mesh(geo, new T.MeshStandardMaterial({color, metalness, roughness: metalness ? .28 : .78}));
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.position.y = y;
+        clue.add(mesh);
+        return mesh;
       };
       if (compass) {
         part(new T.CylinderGeometry(.135,.14,.045,40),0xc79643,.028,.82);
@@ -842,8 +1124,20 @@ export function createStoryEngine(api) {
       clue.position.y = compass ? .52 : book ? .246 : .035;
       clue.rotation.y = .32;
     }
-    beacons.push({ mesh: g, diam, ring, obj: curObj });
+    beacons.push({ mesh: g, diam, ring, obj, isOptional });
+  }
 
+  function syncBeacons() {
+    clearBeacons();
+    const p = ensure();
+    const st = p.story;
+    if (st.mode === "freeroam" || !st.activeMissionId) return;
+    const m = missionById(st.activeMissionId);
+    const curObj = currentObjective();
+    if (!curObj) return;
+    if (curObj.id.startsWith("c1m1_")) spawnDevendra(-27.8, -1.6);
+    if (curObj.type !== "journal") addBeacon(curObj, false);
+    for (const opt of pendingOptionals(m, st)) addBeacon(opt, true);
   }
 
   // ---- Overlay Helper (Full-screen dark translucent antique-gold UI screens) ----
@@ -1009,26 +1303,31 @@ export function createStoryEngine(api) {
     if (!dlg) return onComplete?.();
     const p = ensure();
     const st = p.story;
+    const relKey = dlg.relKey || dlg.npc;
+    const lines = [...(dlg.reactiveLines ? dlg.reactiveLines(st, p) : []), ...dlg.lines];
     activeDialogue = { key: dialogueKey, idx: 0, onComplete };
     const ov = getStoryOverlay();
     ov.hidden = false;
     ov.className = "storyDlgMode";
     const actor = dlg.npc === "Devendra" ? devendraMesh :
-      getActors()[{ Devi: 0, Meera: 3, "Elder Meera": 3, Kannan: 4, Revati: 5 }[dlg.npc]];
+      getActors()[{ Devi: 0, Meera: 3, "Elder Meera": 3, Kannan: 4, Revati: 5 }[dlg.npc]] ||
+      getResidentByName?.(relKey)?.o;
     if (actor) api.frameSpeaker(actor);
 
     function renderLine() {
       if (typingTimer) { clearInterval(typingTimer); typingTimer = null; }
-      const atChoices = activeDialogue.idx >= dlg.lines.length;
-      const line = atChoices ? dlg.lines[dlg.lines.length - 1] : dlg.lines[activeDialogue.idx];
+      const atChoices = activeDialogue.idx >= lines.length;
+      const line = atChoices ? lines[lines.length - 1] : lines[activeDialogue.idx];
       api.voices?.stop();
       api.setTalking(false);
-      const honorTag = p.honor >= 25 ? "Respected Traveller" : p.honor <= -15 ? "Wary Reputation" : "Neutral Standing";
+      const relScore = relationshipScore(relKey, st);
+      const relTier = relationshipTier(relScore);
+      const honorTag = p.honor >= 50 ? "Honorable" : p.honor >= 25 ? "Respected Traveller" : p.honor <= -15 ? "Wary Reputation" : "Neutral Standing";
       ov.innerHTML = `
         <div class="dlgBox">
           <div class="dlgHead">
             <div class="dlgEmblem">${dlg.npc[0]}</div>
-            <div><strong>${dlg.npc}</strong><small>${dlg.role} · ${honorTag}</small></div>
+            <div><strong>${dlg.npc}</strong><small>${dlg.role} · ${relTier} (${relScore}) · ${honorTag}</small></div>
             <div class="dlgActions">
               <button class="dlgMini" id="dlgReplayBtn">Replay</button>
               <button class="dlgMini" id="dlgHistBtn">History</button>
@@ -1081,11 +1380,15 @@ export function createStoryEngine(api) {
       } else {
         txtEl.textContent = full;
         (dlg.choices || []).forEach((ch) => {
+          const locked = ch.minHonor != null && p.honor < ch.minHonor;
           const btn = document.createElement("button");
-          btn.className = "dlgChoice";
-          btn.textContent = ch.label;
+          btn.className = "dlgChoice" + (locked ? " lockedChoice" : ch.minHonor != null ? " honorChoice" : "");
+          btn.disabled = locked;
+          btn.innerHTML = (ch.minHonor != null ? `<span class="chTag">${locked ? "Requires Honor +" + ch.minHonor : "Honor +" + ch.minHonor + " Unlocked"}</span>` : "") + ch.label;
           btn.onclick = () => {
-            if (ch.honor) honor(ch.honor, dlg.npc);
+            if (locked) return;
+            if (ch.honor) honor(ch.honor, relKey);
+            if (ch.bond) adjustRelationship(relKey, ch.bond);
             if (ch.decision) st.decisions[ch.decision] = ch.label;
             if (ch.journalNote) addJournalNote(dlg.npc + " — Conversation", ch.journalNote);
             st.dialogueHistory.push({ speaker: "Veer", text: ch.label });
@@ -1200,7 +1503,8 @@ export function createStoryEngine(api) {
             const eov = getStoryOverlay();
             eov.hidden = false;
             eov.className = "storyModalMode";
-            eov.innerHTML = `<div class="sPanel narrow"><div class="sEyebrow">CAMPAIGN COMPLETE</div><h2>${chosen.title}</h2><p class="sLead">${chosen.line.replace(/[“”]/g, "")}</p><p class="sMeta">Missions Completed: ${st.completedMissions.length} / ${MISSIONS.length} · Map Fragments: ${st.fragments.length} / 3 · Final Honor: ${p.honor}</p><div class="sRow"><button class="sBtn primary" id="endKeep">Continue Exploring</button><button class="sBtn" id="endChapters">Story Chapters</button><button class="sBtn ghost" id="endMenu">Main Menu</button></div></div>`;
+            eov.innerHTML = `<div class="sPanel narrow"><div class="sEyebrow">ACT I COMPLETE · EPILOGUE UNLOCKED</div><h2>${chosen.title}</h2><p class="sLead">${chosen.line.replace(/[“”]/g, "")}</p><p class="sMeta">Missions Completed: ${st.completedMissions.length} / ${MISSIONS.length} · Map Fragments: ${st.fragments.length} / 3 · Final Honor: ${p.honor}</p><div class="sRow"><button class="sBtn primary" id="endCh6">Begin Chapter VI · The Shared Road</button><button class="sBtn" id="endKeep">Continue Exploring</button><button class="sBtn" id="endChapters">Story Chapters</button><button class="sBtn ghost" id="endMenu">Main Menu</button></div></div>`;
+            eov.querySelector("#endCh6").onclick = () => startMission("c6_m1");
             eov.querySelector("#endKeep").onclick = () => { closeStoryOverlay(); };
             eov.querySelector("#endChapters").onclick = () => { closeStoryOverlay(); openChapters(); };
             eov.querySelector("#endMenu").onclick = () => { closeStoryOverlay(); returnToMenu(); };
@@ -1208,6 +1512,102 @@ export function createStoryEngine(api) {
         );
       };
     });
+  }
+
+  // ---- Chapter VI Epilogue Dedication ----
+  function openDedicationChoice() {
+    const p = ensure();
+    const st = p.story;
+    const ov = getStoryOverlay();
+    ov.hidden = false;
+    ov.className = "storyModalMode";
+    ov.innerHTML = `
+      <div class="sPanel">
+        <div class="sEyebrow">CHAPTER VI · SANTEPURA DUSK LANTERN</div>
+        <h2>Lanterns of Bharat</h2>
+        <p class="sLead">Indira pours warm oil into the brass wick at the edge of the eastern circuit. Your standing is <strong>${p.honor}</strong>. Who do you dedicate this final light to?</p>
+        <div class="choiceGrid">
+          <button class="chEnd" data-ded="raghav"><strong>For Raghav</strong><small>Honour the father who risked his place at court so no single ruler owned the road.</small></button>
+          <button class="chEnd" data-ded="villages"><strong>For Every Village</strong><small>Dedicate the open highway to the pilots, keepers, masons, and farmers who built it.</small></button>
+          <button class="chEnd" data-ded="travellers"><strong>For Future Travellers</strong><small>Leave the lamp burning for riders who will map roads beyond Santepura tomorrow.</small></button>
+        </div>
+      </div>`;
+    ov.querySelectorAll("[data-ded]").forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.dataset.ded;
+        st.dedication = key;
+        st.decisions.epilogue_dedication = key;
+        closeStoryOverlay();
+        completeMissionObjective("c6_m3", "c6m3_dedicate");
+        const lines = {
+          raghav: "The golden flame climbs steadily into the dusk wind—answered softly by lanterns down the Santepura lane. For Raghav, who kept faith with the horizon.",
+          villages: "Every stall keeper along the eastern market lifts a matching wick. From Malabar surf to Santepura cloth yards, the road belongs to its people.",
+          travellers: "Brass catches the last ember of sunset as Veer turns eastward toward unmarked hills. Tomorrow, another rider will follow this light.",
+        };
+        unlockAchievement("shared_road");
+        playCutscene(
+          { eyebrow: "THE MONSOON TRAIL · EPILOGUE COMPLETE", line: lines[key], cam: [2460, 12, 18, 2480, 2.5, -6], dur: 6.0 },
+          () => {
+            const eov = getStoryOverlay();
+            eov.hidden = false;
+            eov.className = "storyModalMode";
+            eov.innerHTML = `<div class="sPanel narrow"><div class="sEyebrow">CAMPAIGN COMPLETE · ALL VI CHAPTERS</div><h2>The Shared Road</h2><p class="sLead">${lines[key]}</p><p class="sMeta">Missions: ${st.completedMissions.length} / ${MISSIONS.length} · Fragments: ${st.fragments.length} / 3 · Final Honor: ${p.honor} · Ending: ${(st.ending || "—").toUpperCase()}</p><div class="sRow"><button class="sBtn primary" id="epKeep">Continue Exploring</button><button class="sBtn" id="epChapters">Story Chapters</button><button class="sBtn ghost" id="epMenu">Main Menu</button></div></div>`;
+            eov.querySelector("#epKeep").onclick = closeStoryOverlay;
+            eov.querySelector("#epChapters").onclick = () => { closeStoryOverlay(); openChapters(); };
+            eov.querySelector("#epMenu").onclick = () => { closeStoryOverlay(); returnToMenu(); };
+          },
+        );
+      };
+    });
+  }
+
+  // ---- Mission Failed / Retry from Checkpoint ----
+  function failMission(reason = "Veer fell during the mission.") {
+    const p = ensure();
+    const st = p.story;
+    const m = missionById(st.activeMissionId);
+    if (!m) return false;
+    st.failedMission = { id: m.id, reason, at: new Date().toLocaleTimeString() };
+    p.hp = 100;
+    clearBeacons();
+    save();
+    const ov = getStoryOverlay();
+    ov.hidden = false;
+    ov.className = "storyModalMode";
+    ov.innerHTML = `
+      <div class="sPanel narrow failPanel">
+        <div class="sEyebrow">MISSION FAILED</div>
+        <h2>${m.title}</h2>
+        <p class="sLead">${reason}</p>
+        <p class="sMeta">Your completed objectives inside this mission are saved at the last checkpoint.</p>
+        <div class="sRow">
+          <button class="sBtn primary" id="fmRetry">Retry from Checkpoint</button>
+          <button class="sBtn" id="fmCh">Story Chapters</button>
+          <button class="sBtn ghost" id="fmRoam">Continue Exploring</button>
+        </div>
+      </div>`;
+    ov.querySelector("#fmRetry").onclick = () => {
+      st.failedMission = null;
+      startMission(m.id, { restart: true });
+    };
+    ov.querySelector("#fmCh").onclick = () => {
+      st.failedMission = null;
+      closeStoryOverlay();
+      openChapters();
+    };
+    ov.querySelector("#fmRoam").onclick = () => {
+      st.failedMission = null;
+      st.activeMissionId = null;
+      closeStoryOverlay();
+      save();
+    };
+    return true;
+  }
+
+  function onPlayerDefeated() {
+    const st = ensure().story;
+    if (st.mode === "freeroam" || !st.activeMissionId || activeCutscene) return false;
+    return failMission("Veer was overwhelmed on the road. Return to the last checkpoint to try again.");
   }
 
   // ---- Start / Complete Mission Lifecycle ----
@@ -1239,10 +1639,16 @@ export function createStoryEngine(api) {
       st.mode = opts.demo || st.mode === "demo" ? "demo" : "story";
       st.chapterId = m.chapter;
       st.activeMissionId = m.id;
-      if (opts.replay || (!same && st.completedMissions.includes(m.id))) st.completedObjectives[m.id] = [];
+      if (opts.replay || (!same && st.completedMissions.includes(m.id))) {
+        st.completedObjectives[m.id] = [];
+        if (st.completedOptional) st.completedOptional[m.id] = [];
+      }
+      st.failedMission = null;
       if (!same) st.missionSeconds = 0;
       setPin(null);
       st.completedObjectives[m.id] ??= [];
+      st.completedOptional ??= {};
+      st.completedOptional[m.id] ??= [];
       st.missionStartAt = getTime();
       st.checkpoint = { ...checkpoint, missionId: m.id };
       if (!st.discoveredLocations.includes(m.location)) st.discoveredLocations.push(m.location);
@@ -1263,7 +1669,8 @@ export function createStoryEngine(api) {
   // Establish the place when Veer actually arrives. The final film belongs only to the ending.
   const arrivalScenes = {
     c2_m1: "c2m1_harbour", c3_m1: "c3m1_bridge", c4_m1: "c4m1_gate",
-    c4_m2: "c4m2_talk", c5_m2: "c5m2_sanctuary"
+    c4_m2: "c4m2_talk", c5_m2: "c5m2_sanctuary",
+    c6_m1: "c6m1_reach", c6_m3: "c6m3_reach",
   };
   const reveals = {
     c1m2_ledger: ["Veer · The missing pages", "There’s an imprint in the ledger. Father pressed so hard I can read it through the paper. ‘Look under the mat.’"],
@@ -1281,6 +1688,26 @@ export function createStoryEngine(api) {
     }
   }
 
+  function completeOptionalObjective(missionId, optId) {
+    const p = ensure();
+    const st = p.story;
+    const m = missionById(missionId);
+    const opt = m?.objectives.find((o) => o.optional && o.id === optId);
+    if (!opt || st.activeMissionId !== missionId) return;
+    st.completedOptional ??= {};
+    st.completedOptional[m.id] ??= [];
+    if (st.completedOptional[m.id].includes(optId)) return;
+    st.completedOptional[m.id].push(optId);
+    if (opt.silver) p.silver = (p.silver || 0) + opt.silver;
+    if (opt.honor) honor(opt.honor, opt.label || m.title);
+    if (opt.noteTitle) addJournalNote(opt.noteTitle, opt.noteText);
+    chime(784);
+    showToast("journal", "Optional Complete · " + opt.label, `+${opt.silver || 0} silver · +${opt.honor || 0} honor`);
+    syncBeacons();
+    checkAutoAchievements();
+    save();
+  }
+
   function completeMissionObjective(missionId, objId) {
     const p = ensure();
     const st = p.story;
@@ -1294,29 +1721,35 @@ export function createStoryEngine(api) {
     const obj = m.objectives.find((o) => o.id === objId);
     if (obj?.noteTitle) addJournalNote(obj.noteTitle, obj.noteText);
 
-    const allDone = m.objectives.every((o) => st.completedObjectives[m.id].includes(o.id));
+    const mainObjs = m.objectives.filter((o) => !o.optional);
+    const allDone = mainObjs.every((o) => st.completedObjectives[m.id].includes(o.id));
     if (allDone) {
       if (!st.completedMissions.includes(m.id)) st.completedMissions.push(m.id);
       const elapsed = Math.max(1, st.missionSeconds ?? getTime() - (st.missionStartAt || 0));
       if (!st.bestTimes[m.id] || elapsed < st.bestTimes[m.id]) st.bestTimes[m.id] = elapsed;
-      if (m.reward?.silver) p.silver = (p.silver || 0) + m.reward.silver;
+      const honorMult = p.honor >= 50 ? 1.2 : p.honor >= 25 ? 1.1 : p.honor <= -15 ? 0.85 : 1;
+      const baseSilver = m.reward?.silver || 0;
+      const silverEarned = Math.round(baseSilver * honorMult);
+      const bonusNote = honorMult > 1 ? ` (Honor +${Math.round((honorMult - 1) * 100)}%)` : honorMult < 1 ? " (Wary −15%)" : "";
+      if (silverEarned) p.silver = (p.silver || 0) + silverEarned;
       if (m.reward?.honor) honor(m.reward.honor, m.title);
       if (m.reward?.item) addJournalNote(m.reward.item, `Earned in ${m.title} (${m.location}).`);
       if (m.reward?.fragment && !st.fragments.includes(m.reward.fragment)) st.fragments.push(m.reward.fragment);
       if (m.collectible) addJournalNote(m.collectible, `Collected during ${m.title}.`);
       st.activeMissionId = null;
       st.checkpoint = null;
+      st.failedMission = null;
       clearBeacons();
       checkAutoAchievements();
       save();
 
-      // Next mission offer (except final choice handles its own cinematic ending screen)
-      if (m.id !== "c5_m3") {
+      // Next mission offer (final choices handle their own cinematic ending/epilogue screens)
+      if (m.id !== "c5_m3" && m.id !== "c6_m3") {
         const nextIdx = MISSIONS.findIndex((x) => x.id === m.id) + 1;
         const nextM = MISSIONS[nextIdx];
         const ch = chapterById(m.chapter);
         const chComplete = chapterStats(m.chapter, st).done === chapterMissions(m.chapter).length;
-        showToast("ach", `Mission Complete · ${m.title}`, `+${m.reward?.silver || 0} silver · +${m.reward?.honor || 0} honor`);
+        showToast("ach", `Mission Complete · ${m.title}`, `+${silverEarned} silver${bonusNote} · +${m.reward?.honor || 0} honor`);
         {
           const ov = getStoryOverlay();
           ov.hidden = false;
@@ -1325,7 +1758,7 @@ export function createStoryEngine(api) {
             <div class="sPanel narrow">
               <div class="sEyebrow">${chComplete ? "CHAPTER " + ch.num + " COMPLETE" : "MISSION COMPLETE"}</div>
               <h2>${m.title}</h2>
-              <p class="sLead">${chComplete ? `You earned <strong>${ch.reward}</strong> and unlocked the next chapter.` : `Reward: +${m.reward?.silver || 0} silver, +${m.reward?.honor || 0} honor${m.reward?.item ? " · " + m.reward.item : ""}.`}</p>
+              <p class="sLead">${chComplete ? `You earned <strong>${ch.reward}</strong> and unlocked the next chapter.` : `Reward: +${silverEarned} silver${bonusNote}, +${m.reward?.honor || 0} honor${m.reward?.item ? " · " + m.reward.item : ""}.`}</p>
               <p class="sMeta">${formatTime(elapsed)} · ${st.completedMissions.length} / ${MISSIONS.length} missions</p>
               ${nextM ? `<section class="nextLeg"><div class="sEyebrow">Next · ${nextM.location}</div>
                 <h3>${nextM.title}</h3><p>${nextM.desc}</p></section>` : ""}
@@ -1342,7 +1775,7 @@ export function createStoryEngine(api) {
         }
       }
     } else {
-      const nextObj = m.objectives.find((o) => !st.completedObjectives[m.id].includes(o.id));
+      const nextObj = mainObjs.find((o) => !st.completedObjectives[m.id].includes(o.id));
       showToast("journal", "Objective Complete", nextObj ? "Next: " + nextObj.text : "");
       st.checkpoint = { missionId: m.id, x: p.x, z: p.z, mode: p.mode, yaw: api.getYaw() };
       syncBeacons();
@@ -1373,26 +1806,48 @@ export function createStoryEngine(api) {
     const cur = currentObjective();
     if (!cur) return;
 
-    // Note: Story objectives always win focus priority cleanly over ambient wandering villagers!
+    const insideHomeOk = (o) => o.homeOffset == null || (p.mode === "foot" && Math.abs(p.z - api.homeZ) <= 1.93 && Math.abs(p.x + 29) <= 2.32);
+
+    // Check uncompleted optional objectives cleanly (non-blocking bonuses)
+    let matchedMain = false;
     const d = dist(p, cur);
     const interactR = cur.r || 4;
-    if (cur.homeOffset != null && (p.mode !== "foot" || Math.abs(p.z-api.homeZ) > 1.93 || Math.abs(p.x+29) > 2.32)) return;
-    if ((cur.type === "reach" || cur.type === "discover") && d < cur.r) {
-      if (!st.discoveredLocations.includes(cur.label)) st.discoveredLocations.push(cur.label);
-      completeMissionObjective(m.id, cur.id);
-    } else if ((cur.type === "talk" || cur.type === "inspect" || cur.type === "collect" || cur.type === "puzzle" || cur.type === "decision") && d < interactR) {
-      const label =
-        cur.type === "talk" ? "Talk to " + cur.npc
-        : cur.type === "inspect" ? "Inspect " + cur.label
-        : cur.type === "collect" ? "Collect " + cur.label
-        : cur.type === "puzzle" ? "Examine " + cur.label
-        : "Make the Final Choice";
-      setFocus([label, () => {
-        if (cur.type === "talk") openDialogue(cur.dialogue, () => completeMissionObjective(m.id, cur.id));
-        else if (cur.type === "puzzle") openPuzzle(cur.puzzle, () => completeMissionObjective(m.id, cur.id));
-        else if (cur.type === "decision") openFinalChoice();
-        else completeMissionObjective(m.id, cur.id);
-      }]);
+    if (insideHomeOk(cur)) {
+      if ((cur.type === "reach" || cur.type === "discover") && d < cur.r) {
+        if (!st.discoveredLocations.includes(cur.label)) st.discoveredLocations.push(cur.label);
+        completeMissionObjective(m.id, cur.id);
+        return;
+      } else if ((cur.type === "talk" || cur.type === "inspect" || cur.type === "collect" || cur.type === "puzzle" || cur.type === "decision" || cur.type === "dedication") && d < interactR) {
+        matchedMain = true;
+        const label =
+          cur.type === "talk" ? "Talk to " + cur.npc
+          : cur.type === "inspect" ? "Inspect " + cur.label
+          : cur.type === "collect" ? "Collect " + cur.label
+          : cur.type === "puzzle" ? "Examine " + cur.label
+          : cur.type === "dedication" ? "Light the Dedication Lantern"
+          : "Make the Final Choice";
+        setFocus([label, () => {
+          if (cur.type === "talk") openDialogue(cur.dialogue, () => completeMissionObjective(m.id, cur.id));
+          else if (cur.type === "puzzle") openPuzzle(cur.puzzle, () => completeMissionObjective(m.id, cur.id));
+          else if (cur.type === "decision") openFinalChoice();
+          else if (cur.type === "dedication") openDedicationChoice();
+          else completeMissionObjective(m.id, cur.id);
+        }]);
+      }
+    }
+
+    if (!matchedMain) {
+      for (const opt of pendingOptionals(m, st)) {
+        if (!insideHomeOk(opt)) continue;
+        const od = dist(p, opt);
+        if (opt.type === "discover" && od < (opt.r || 4.5)) {
+          completeOptionalObjective(m.id, opt.id);
+          break;
+        } else if (opt.type === "inspect" && od < (opt.r || 4.5)) {
+          setFocus(["Optional · Inspect " + opt.label, () => completeOptionalObjective(m.id, opt.id)]);
+          break;
+        }
+      }
     }
   }
 
@@ -1425,9 +1880,12 @@ export function createStoryEngine(api) {
     }
     const m = missionById(st.activeMissionId);
     if (!m) return null;
+    const mainObjs = m.objectives.filter((o) => !o.optional);
     const done = st.completedObjectives[m.id] || [];
-    const cur = m.objectives.find((o) => !done.includes(o.id));
-    return { title: m.title, obj: cur ? cur.text : "Return to chapter menu", step: done.length+1, total: m.objectives.length,
+    const cur = mainObjs.find((o) => !done.includes(o.id));
+    const opt = pendingOptionals(m, st)[0];
+    return { title: m.title, obj: cur ? cur.text : "Return to chapter menu", step: done.length+1, total: mainObjs.length,
+      optional: opt ? opt.text : null,
       chapter: chapterById(m.chapter).num, location: m.location, target: cur?.type === "journal" ? null : cur };
   }
 
@@ -1440,18 +1898,23 @@ export function createStoryEngine(api) {
     const ov = getStoryOverlay();
     ov.hidden = false;
     ov.className = "storyFullMode";
+    const nextMission = missionById(st.activeMissionId) || missions.find((m) => !st.completedMissions.includes(m.id));
+    const hasCp = !!(st.checkpoint?.missionId && st.checkpoint.missionId === st.activeMissionId);
     ov.innerHTML = `
       <div class="sfWrap">
         <div class="sfTop">
           <div>
-            <div class="sEyebrow">CAMPAIGN SELECTION</div>
+            <div class="sEyebrow">CAMPAIGN SELECTION · ${CHAPTERS.length} CHAPTERS</div>
             <h1>Story Chapters</h1>
           </div>
           <div class="sfProg">
             <span>Overall Progress · ${totalDone} / ${MISSIONS.length} Missions (${totalPct}%)</span>
             <div class="sfBar"><i style="width:${totalPct}%"></i></div>
           </div>
-          <button class="sBtn ghost" id="chBack">← Main Menu</button>
+          <div class="sfActions">
+            ${nextMission ? `<button class="sBtn primary" id="chContinue">${hasCp ? "Resume Checkpoint" : st.activeMissionId ? "Continue Mission" : "Continue Story"}</button>` : ""}
+            <button class="sBtn ghost" id="chBack">← Main Menu</button>
+          </div>
         </div>
         <div class="chGrid">
           ${CHAPTERS.map((ch) => {
@@ -1480,6 +1943,9 @@ export function createStoryEngine(api) {
       </div>`;
     const inGame = document.getElementById("cover").hidden;
     if (inGame) ov.querySelector("#chBack").textContent = "← Return to journey";
+    ov.querySelector("#chContinue")?.addEventListener("click", () => {
+      if (nextMission) startMission(nextMission.id, hasCp ? { restart: true } : {});
+    });
     ov.querySelector("#chBack").onclick = () => { closeStoryOverlay(); if (!inGame) returnToMenu(); };
     ov.querySelectorAll(".chCard:not(.locked)").forEach((card) => {
       card.onclick = () => openChapterMissions(card.dataset.ch);
@@ -1514,6 +1980,10 @@ export function createStoryEngine(api) {
             const unlocked = isMissionUnlocked(m, st);
             const status = done ? "Completed" : active ? "Active" : unlocked ? "Available" : "Locked";
             const compObjs = st.completedObjectives[m.id] || [];
+            const compOpt = st.completedOptional?.[m.id] || [];
+            const mainObjs = m.objectives.filter((o) => !o.optional);
+            const optObjs = m.objectives.filter((o) => o.optional);
+            const hasCp = !!(st.checkpoint?.missionId === m.id && active);
             return `
               <div class="msCard ${unlocked ? "" : "locked"}">
                 <div class="chTop"><span class="msNum">MISSION ${m.num}</span><span class="chBadge ${status.toLowerCase()}">${unlocked ? status : "🔒 Locked"}</span></div>
@@ -1521,8 +1991,9 @@ export function createStoryEngine(api) {
                 <div class="chReg">${m.location}</div>
                 <p>${m.desc}</p>
                 <ul class="msObjs">
-                  ${m.objectives.map((o) => `<li class="${compObjs.includes(o.id) || done ? "ok" : ""}">${compObjs.includes(o.id) || done ? "✓" : "◇"} ${o.text}</li>`).join("")}
+                  ${mainObjs.map((o) => `<li class="${compObjs.includes(o.id) || done ? "ok" : ""}">${compObjs.includes(o.id) || done ? "✓" : "◇"} ${o.text}</li>`).join("")}
                 </ul>
+                ${optObjs.length ? `<div class="msOptHead">Optional Bonus</div><ul class="msObjs opt">${optObjs.map((o) => `<li class="${compOpt.includes(o.id) ? "ok" : ""}">${compOpt.includes(o.id) ? "✓" : "◆"} ${o.text} (+${o.silver || 0}s)</li>`).join("")}</ul>` : ""}
                 <div class="msMeta">
                   <span>Reward: +${m.reward.silver} silver, +${m.reward.honor} honor${m.reward.item ? " · " + m.reward.item : ""}</span>
                   <span>Collectible: ${m.collectible || "—"}</span>
@@ -1530,7 +2001,7 @@ export function createStoryEngine(api) {
                 </div>
                 <div class="msAct">
                   ${unlocked
-                    ? `<button class="sBtn primary" data-start="${m.id}" data-replay="${done ? "1" : "0"}">${done ? "Replay Mission" : active ? "Continue Mission" : "Start Mission"}</button>`
+                    ? `<button class="sBtn primary" data-start="${m.id}" data-replay="${done ? "1" : "0"}">${done ? "Replay Mission" : active ? "Continue Mission" : "Start Mission"}</button>${hasCp ? ` <button class="sBtn ghost" data-cp="${m.id}">Resume Checkpoint</button>` : ""}`
                     : `<small class="lockReq">Complete previous mission first</small>`}
                 </div>
               </div>`;
@@ -1545,6 +2016,12 @@ export function createStoryEngine(api) {
       btn.onclick = () => {
         ov.style.backgroundImage = "";
         startMission(btn.dataset.start, { replay: btn.dataset.replay === "1" });
+      };
+    });
+    ov.querySelectorAll("[data-cp]").forEach((btn) => {
+      btn.onclick = () => {
+        ov.style.backgroundImage = "";
+        startMission(btn.dataset.cp, { restart: true });
       };
     });
   }
@@ -1576,9 +2053,10 @@ export function createStoryEngine(api) {
         ${st.notes.length ? `<h4>Collected Letters & Clues</h4>` + st.notes.map((n) => `<div class="jnCard"><strong>${n.title}</strong><small>${n.date || ""}</small><p>${n.text}</p></div>`).join("") : "<p><em>Begin Chapter I to collect your father's letter.</em></p>"}`;
     } else if (tab === "missions") {
       const activeM = missionById(st.activeMissionId);
+      const compOpt = activeM ? (st.completedOptional?.[activeM.id] || []) : [];
       body = `
         <h3>Active Mission</h3>
-        ${activeM ? `<div class="jnCard"><strong>${activeM.title} — ${activeM.location}</strong><p>${activeM.desc}</p><ul>${activeM.objectives.map((o) => `<li>${(st.completedObjectives[activeM.id] || []).includes(o.id) ? "✓" : "◇"} ${o.text}</li>`).join("")}</ul></div>` : "<p><em>No active story mission right now. Open Story Chapters to begin or replay.</em></p>"}
+        ${activeM ? `<div class="jnCard"><strong>${activeM.title} — ${activeM.location}</strong><p>${activeM.desc}</p><ul>${activeM.objectives.map((o) => `<li>${((o.optional ? compOpt : (st.completedObjectives[activeM.id] || [])).includes(o.id)) ? "✓" : o.optional ? "◆" : "◇"} ${o.optional ? "<em>Optional:</em> " : ""}${o.text}</li>`).join("")}</ul></div>` : "<p><em>No active story mission right now. Open Story Chapters to begin or replay.</em></p>"}
         <h3>Completed Missions (${st.completedMissions.length} / ${MISSIONS.length})</h3>
         ${st.completedMissions.length ? st.completedMissions.map((id) => { const m = missionById(id); return m ? `<div class="jnRow">✓ <b>${m.title}</b> · ${m.location} · Best: ${formatTime(st.bestTimes[id])}</div>` : ""; }).join("") : "<p><em>None completed yet.</em></p>"}`;
     } else if (tab === "discoveries") {
@@ -1589,7 +2067,13 @@ export function createStoryEngine(api) {
         <h4>Inscriptions & Fragments</h4>
         ${st.notes.map((n) => `<div class="jnCard"><strong>${n.title}</strong><p>${n.text}</p></div>`).join("") || "<p><em>Inspect artifacts, shrines, and ledgers across Bharat.</em></p>"}`;
     } else if (tab === "people") {
-      body = `<h3>People of the Trail</h3>` + NPC_CODEX.map((np) => `<div class="jnCard"><strong>${np.name}</strong><small>${np.role}</small><p>${np.bio}</p></div>`).join("");
+      body = `<h3>People of the Trail &amp; Trust</h3>` + NPC_CODEX.map((np) => {
+        if (!np.relKey) return `<div class="jnCard"><strong>${np.name}</strong><small>${np.role}</small><p>${np.bio}</p></div>`;
+        const score = relationshipScore(np.relKey, st);
+        const tier = relationshipTier(score);
+        const pct = Math.max(0, Math.min(100, Math.round(((score + 20) / 120) * 100)));
+        return `<div class="jnCard"><span class="relBadge ${tier.toLowerCase().replace(" ", "")}">${tier} · ${score}</span><strong>${np.name}</strong><small>${np.role}</small><div class="relBar"><i style="width:${pct}%"></i></div><p>${np.bio}</p></div>`;
+      }).join("");
     } else {
       const decs = Object.entries(st.decisions);
       body = `<h3>Decisions & Personal Notes</h3>` +
@@ -1752,6 +2236,10 @@ export function createStoryEngine(api) {
     unlockAchievement,
     checkAutoAchievements,
     addJournalNote,
+    completeOptionalObjective,
+    failMission,
+    onPlayerDefeated,
+    relationshipTier,
     tick,
     resetStory,
     restartCheckpoint: () => {
