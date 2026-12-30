@@ -3396,8 +3396,8 @@ function spawnHitSparks(pos, color = 0xffcb66) {
   slashVfx.push({ pts, vels, life: 0.36, max: 0.36 });
 }
 function damagePlayer(dmg, label = "Strike") {
-  if (dodgeTimer > 0) {
-    say("Dodged!");
+  if (dodgeTimer > 0 || storyEngine?.isDefeatedOpen?.()) {
+    if (dodgeTimer > 0) say("Dodged!");
     return;
   }
   let actual = dmg;
@@ -3414,13 +3414,13 @@ function damagePlayer(dmg, label = "Strike") {
   p.hp = max(0, p.hp - actual);
   if (!blocking) say(label + " · " + p.hp + " vitality");
   if (!p.hp) {
-    if (storyEngine?.onPlayerDefeated?.()) return;
+    blocking = false;
+    dodgeTimer = 0;
+    if (storyEngine?.onPlayerDefeated?.(label)) return;
     p.x = p.x > 40 ? 57 : -26;
     p.z = 0;
     p.mode = "foot";
     p.hp = 100;
-    blocking = false;
-    dodgeTimer = 0;
     save();
     say("Travelers carried you to safety");
   }
@@ -9334,6 +9334,7 @@ onkeydown = (e) => {
     return;
   }
   if (storyEngine?.isOverlayOpen()) {
+    if (storyEngine.isDefeatedOpen?.()) return;
     if (k === "escape" || k === "j") storyEngine.closeOverlay();
     return;
   }

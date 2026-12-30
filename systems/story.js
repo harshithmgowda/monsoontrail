@@ -1158,8 +1158,9 @@ export function createStoryEngine(api) {
   }
   function closeStoryOverlay() {
     api.voices?.stop();
+    document.body.classList.remove("veerMaran");
     const ov = document.getElementById("storyUI");
-    if (ov) { ov.hidden = true; ov.innerHTML = ""; ov.style.backgroundImage = ""; }
+    if (ov) { ov.hidden = true; ov.className = ""; ov.innerHTML = ""; ov.style.backgroundImage = ""; }
     if (typingTimer) { clearInterval(typingTimer); typingTimer = null; }
     activeDialogue = null;
     api.resumeIfInGame?.();
@@ -1561,31 +1562,49 @@ export function createStoryEngine(api) {
     });
   }
 
+  // ---- Dramatic "VEER MARAN" Death Screen (WASTED / DEAD style) ----
+  function showVeerMaran(eyebrow, subtitle, buttons) {
+    const p = ensure();
+    p.hp = 100;
+    clearBeacons();
+    save();
+    try {
+      tone(58, 1.35);
+      setTimeout(() => tone(40, 1.65), 140);
+    } catch {}
+    const ov = getStoryOverlay();
+    ov.hidden = false;
+    ov.className = "veerMaranMode";
+    document.body.classList.add("veerMaran");
+    ov.innerHTML = `
+      <div class="vmWrap">
+        <div class="vmBand">
+          <div class="vmEye">${eyebrow}</div>
+          <h1 class="vmTitle">VEER MARAN</h1>
+          <p class="vmSub">${subtitle}</p>
+        </div>
+        <div class="vmBtns">${buttons}</div>
+      </div>`;
+    return ov;
+  }
+
   // ---- Mission Failed / Retry from Checkpoint ----
-  function failMission(reason = "Veer fell during the mission.") {
+  function failMission(reason = "Veer fell during the mission.", killerLabel = "") {
     const p = ensure();
     const st = p.story;
     const m = missionById(st.activeMissionId);
     if (!m) return false;
-    st.failedMission = { id: m.id, reason, at: new Date().toLocaleTimeString() };
-    p.hp = 100;
-    clearBeacons();
-    save();
-    const ov = getStoryOverlay();
-    ov.hidden = false;
-    ov.className = "storyModalMode";
-    ov.innerHTML = `
-      <div class="sPanel narrow failPanel">
-        <div class="sEyebrow">MISSION FAILED</div>
-        <h2>${m.title}</h2>
-        <p class="sLead">${reason}</p>
-        <p class="sMeta">Your completed objectives inside this mission are saved at the last checkpoint.</p>
-        <div class="sRow">
-          <button class="sBtn primary" id="fmRetry">Retry from Checkpoint</button>
-          <button class="sBtn" id="fmCh">Story Chapters</button>
-          <button class="sBtn ghost" id="fmRoam">Continue Exploring</button>
-        </div>
-      </div>`;
+    st.failedMission = { id: m.id, reason, killer: killerLabel, at: new Date().toLocaleTimeString() };
+    const sub = killerLabel
+      ? `Struck down by ${killerLabel} during ${m.title}. Your checkpoint is saved.`
+      : reason;
+    const ov = showVeerMaran(
+      `MISSION FAILED · ${m.title.toUpperCase()}`,
+      sub,
+      `<button class="sBtn primary" id="fmRetry">Retry from Checkpoint</button>
+       <button class="sBtn" id="fmCh">Story Chapters</button>
+       <button class="sBtn ghost" id="fmRoam">Continue Exploring</button>`,
+    );
     ov.querySelector("#fmRetry").onclick = () => {
       st.failedMission = null;
       startMission(m.id, { restart: true });
@@ -1604,10 +1623,41 @@ export function createStoryEngine(api) {
     return true;
   }
 
-  function onPlayerDefeated() {
-    const st = ensure().story;
-    if (st.mode === "freeroam" || !st.activeMissionId || activeCutscene) return false;
-    return failMission("Veer was overwhelmed on the road. Return to the last checkpoint to try again.");
+  function onPlayerDefeated(killerLabel = "") {
+    if (activeCutscene) return false;
+    const p = ensure();
+    const st = p.story;
+    if (st.mode !== "freeroam" && st.activeMissionId) {
+      return failMission("Veer was overwhelmed on the road. Return to the last checkpoint to try again.", killerLabel);
+    }
+    const sub = killerLabel
+      ? `Struck down by ${killerLabel}. Travelers will carry Veer back to the nearest camp.`
+      : "Veer fell along the monsoon road. Travelers will carry him to safety.";
+    const ov = showVeerMaran(
+      "FALLEN ON THE ROAD",
+      sub,
+      `<button class="sBtn primary" id="vmRespawn">Respawn at Camp</button>
+       <button class="sBtn ghost" id="vmMenu">Main Menu</button>`,
+    );
+    ov.querySelector("#vmRespawn").onclick = () => {
+      const rx = p.x > 40 ? 57 : -26;
+      p.hp = 100;
+      setMode("foot");
+      setHeroTransform(rx, 0, rx > 40 ? 1.57 : -1.1);
+      closeStoryOverlay();
+      save();
+      say("Travelers carried Veer back to camp");
+    };
+    ov.querySelector("#vmMenu").onclick = () => {
+      const rx = p.x > 40 ? 57 : -26;
+      p.hp = 100;
+      setMode("foot");
+      setHeroTransform(rx, 0, 0);
+      closeStoryOverlay();
+      save();
+      returnToMenu();
+    };
+    return true;
   }
 
   // ---- Start / Complete Mission Lifecycle ----
@@ -2231,6 +2281,7 @@ export function createStoryEngine(api) {
     isVideo: () => !!activeCutscene?.isVideo,
     isCutsceneActive: () => !!activeCutscene,
     isOverlayOpen: () => { const ov = document.getElementById("storyUI"); return !!(ov && !ov.hidden); },
+    isDefeatedOpen: () => { const ov = document.getElementById("storyUI"); return !!(ov && !ov.hidden && ov.classList.contains("veerMaranMode")); },
     closeOverlay: closeStoryOverlay,
     getActiveHudMission,
     unlockAchievement,
