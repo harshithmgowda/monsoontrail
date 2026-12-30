@@ -696,7 +696,8 @@ const tiles = [],
     [76,24,110,24],
     [-5, 0, -18, 41],
     [-18, 41, 12, 63],
-    [12, 63, 37, 48],
+    [12, 63, 24, 48],
+    [24, 48, 37, 48],
     [37, 48, 81, 48],
     [81, 48, 122, 31],
     [122, 31, 116, -48],
@@ -5682,7 +5683,19 @@ function ship() {
   o.add(bl);
   return o;
 }
+const kingsDeck = 4.95;
 function heart(x, z) {
+  const ground = riverTerrain(x,z);
+  // Grade both banks to the planks, across the full rideable width.
+  const dx = abs(x-37), south = abs(z-48)<6, lateral = south ? abs(z-48) : abs(z);
+  if (dx<6 || dx>=12 || lateral>=6) return ground;
+  const approach = south ? clamp((dx-6.5)/5.5,0,1) : T.MathUtils.smoothstep(dx,6.75,12);
+  const blend = (1-approach) *
+                (1-T.MathUtils.smoothstep(lateral,2.55,6));
+  const deck = south ? riverTerrain(x<37?30.5:43.5,48) : kingsDeck;
+  return T.MathUtils.lerp(ground,deck,blend);
+}
+function riverTerrain(x, z) {
   let island = 10 - hypot(x + 69, z),
     coast =
       x +
@@ -5728,8 +5741,8 @@ function floor(x, z) {
   if (x > -114 && x < -93 && abs(z-125)<1.46 && p?.mode !== "boat") return max(.63,surface(x,z));
   if (p?.vault && abs(x - 310) < 11 && abs(z + 220) < 11) return camps[8].h - 9;
   if (abs(x - 37) < 6.5 && abs(z - 48) < 2.5) return bridgeY(x);
-  return abs(x - 37) < 6.4 && abs(z) < 2.4
-    ? height(x < 37 ? 30.6 : 43.4, 0) * 0.2 + 3.85
+  return abs(x - 37) < 6.5 && abs(z) < 2.4
+    ? kingsDeck
     : surface(x, z);
 }
 function surface(x, z) {
@@ -6288,7 +6301,7 @@ function world() {
     obstacles.push({ x, z, r, h: height(x, z) + h });
   }
   for (let j = 0; j < 27; j++)
-    box(fixed, brown, 30.5 + j * 0.5, 4.77, 0, 0.476, 0.36, 4.9);
+    box(fixed, brown, 30.5 + j * 0.5, kingsDeck - .18, 0, 0.476, 0.36, 4.9);
   for (let s of [-1, 1]) {
     box(fixed, brown, 37, 5.76, 2.36 * s, 13, 0.12, 0.15);
     for (let x = 31; x < 44; x += 2) {

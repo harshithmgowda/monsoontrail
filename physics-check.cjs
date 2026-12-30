@@ -56,6 +56,28 @@ const {pathToFileURL} = require("node:url");
       await run("pauseTools.lastElementChild.click()");
       return pos;
     };
+    if(process.argv.includes("--bridges")){
+      await enter(25,0,Math.PI/2,"horse");
+      const results=await run(`(()=>{
+        const q=probe,results=[];
+        q.noDraw();
+        for(const z of [0,48]) {
+          for(const offset of [0,-1.2,1.2])for(const sign of [1,-1])for(const key of ["shift","c"]){
+            q.place(37-12*sign,z+offset,sign*Math.PI/2);
+            onkeydown({key:"w"});onkeydown({key});
+            for(let i=0;i<195 && sign*(q.p.x-37)<10;i++) tick();
+            onkeyup({key:"w"});onkeyup({key});
+            results.push({z,offset,sign,key,x:q.p.x,mode:q.p.mode});
+          }
+        }
+        return results;
+      })()`);
+      console.table(results.filter(r=>r.sign*(r.x-37)<10 || r.mode!=="horse"));
+      for(const {sign,x,mode} of results)assert(sign*(x-37)>=10 && mode==="horse");
+      assert.deepEqual(errors,[]);
+      console.log(results.length,"mounted bridge crossings passed");
+      return;
+    }
     await enter(-27.75,-8);
     await run("window.q=probe;q.place(-28.5,q.homeZ());q.p.hp=37;tick(2)");
     console.log("home",await run("[q.homeZ(),hint.textContent]"));
