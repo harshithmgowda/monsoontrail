@@ -400,6 +400,7 @@ async function landscape() {
 }
 const wetWind = { value: 0 };
 function fieldwork() {
+  Object.assign(bark,archTex.wood);
   scene.environment = skylight;
   scene.environmentIntensity = 0.28;
   let bins = {},
@@ -465,6 +466,27 @@ function fieldwork() {
       (i % 2 ? 1 : -1) * (3.4 + r() * 2.6),
       0.34 + r() * 0.5,
     );
+  // Scatter the same scanned plants and rocks used along the temple road.
+  const plot=(type,x,z,h)=>{
+    if(height(x,z)<1 || blocked(x,z,.22) || trailDist(x,z)<3.6)return;
+    scatterOne(type,x,z,h);
+  };
+  for(const a of camps.slice(8)){
+    const radius=a.id>=33?34:a.id===26?58:22;
+    for(let k=0;k<38;k++){
+      const angle=k*2.39996, d=radius*(.56+r()*.53);
+      plot(k%7?1:0,a.x+sin(angle)*d,a.z+cos(angle)*d,.32+r()*.56);
+    }
+    for(let k=0;k<3;k++){
+      const angle=(k*2.1+a.id*.9);
+      plot(2,a.x+sin(angle)*(radius+1),a.z+cos(angle)*(radius+1),8+r()*6);
+    }
+  }
+  for(let x=167;x<1420;x+=5){
+    const side=r()<.5?-1:1;
+    plot(1,x,side*(5.6+r()*1.5),.32+r()*.48);
+    if(x%35===2)plot(2,x,side*17,9+r()*5);
+  }
   for (let { id, g, m, list } of Object.values(bins)) {
     let isTreeLeaf = id === 2 && /leave|foliage|leaf/i.test(m?.name || "");
     let inst = new T.InstancedMesh(g, m, list.length);
@@ -666,7 +688,11 @@ const tiles = [],
     [63, 0, 63, -24],
     [63, -24, 98, -24],
     [98, -24, 116, -48],
-    [-40, 0, 92, 0],
+    [-40,0,63,0],[63,0,71,0],[71,0,92,0],
+    [92,0,94,-2.65],[94,-2.65,103,-2.65],[103,-2.65,110,0],
+    [98,-24,110,-24],[110,-24,110,0],[110,0,110,24],
+    [110,-24,146,0],[110,24,146,0],[110,0,146,0],
+    [76,24,110,24],
     [-5, 0, -18, 41],
     [-18, 41, 12, 63],
     [12, 63, 37, 48],
@@ -682,7 +708,7 @@ const tiles = [],
     [-13, -61, -29, -23],
     [-29, -23, -23, 0],
     [15, 0, 12, 63],
-    [81, 48, 71, 0],
+    [81,48,76,24],[76,24,71,0],
   ];
 function road(x, z) {
   let d = 999;
@@ -790,6 +816,13 @@ float pockets=path*smoothstep(.64,.91,pool)*smoothstep(.94,.999,vWNorm.y);
 float wetEdge=max(max(wet*(.54+.46*pockets),shore*.88),pockets*.34);
 vec3 grassCol=grass*mix(vec3(.77,.85,.53),vec3(.63,.99,.59),patchiness)*macro*microGrain;
 vec3 soilCol=soil*vec3(1.12,1.045,.97)*macro*microGrain;
+if(wp.x>145. && wp.x<1420. && abs(wp.y)<5.){
+  float offset=.13*sin(wp.x*.33)+.18*sin(wp.x*.095)+.17*(detail.r-.45);
+  float track=1.-smoothstep(.052,.24,abs(abs(wp.y-offset)-1.06));
+  float worn=smoothstep(.0,.7,soil.r+.23);
+  soilCol*=.93+.13*detail.r-.32*track*worn;
+  wetEdge=max(wetEdge,track*(.19+.53*wet));
+}
 vec3 rockCol=mineral*(.62+detail*2.55)*vec3(.92,.87,.80)*(0.90+0.12*sin(vWPos.y*6.2+microA*1.5));
 vec3 baseCol=mix(grassCol,soilCol,path);
 baseCol=mix(baseCol,rockCol,steep*.86);
@@ -2337,7 +2370,7 @@ let vaultLight,
   godRays = [],
   predators = [],
   relicBeacons = [],
-  villageLamps = [],
+  villageLamps = [], districtLamps = [],
   lanternPool = [],
   houseWindows = [],
   rainSplash,
@@ -2572,6 +2605,13 @@ function neighbors() {
       -2,
       "I keep a second register of the stars for anyone who cannot enter the court.",
     ],
+    ["Savitri",0x863828,187,4,206,4,"The hearth is just off the road. Rest there before the next climb."],
+    ["Kiran",0x717429,279,-4,266,-4,"Past the farms, look for the beehives at Honnegrove."],
+    ["Kusuma",0x37594f,562,4,580,4,"The north and south streets both take you around the capital gates."],
+    ["Harsha",0x99432b,789,-4,772,-4,"Take either fork before the palace. The road joins again behind the domes."],
+    ["Hemant",0x717429,632,-4,632,-32,"The northern street goes past the tank. Turn east at the last row of tiled houses."],
+    ["Kavitha",0x37594f,720,36,641,36,"We sell flowers along the south arcade. Both end streets lead back to the royal road."],
+    ["Ramu",0x99432b,720,-36,641,-36,"You can ride around the palace on either side. Both roads meet beyond its walls."],
     ...settlements.flatMap(a=>[
       [a.first,[0xe88621,0x99432b,0x7b2943,0x934815,0x37594f,0x863828,0xe88621][a.id-33],a.x,a.z-2.6,a.x+14,a.z-6,a.tale,a],
       [a.second,[0x22666a,0x37594f,0x717429,0x863828,0x794028,0x22666a,0x965e27][a.id-33],a.x-13,a.z+6,a.x+12,a.z+5,a.news,a],
@@ -2699,9 +2739,9 @@ function greet(a) {
     });
   button("Leave", close);
 }
-let updateDistricts;
+let updateDistricts, lastTurn="";
 function community(dt) {
-  updateDistricts(p);
+  updateDistricts(p,quality);
   $("standing").hidden = time > honorUntil;
   for (let a of residents) {
     let d = dist(a, p),
@@ -2820,6 +2860,7 @@ function weatherTick(h, swim, sail) {
                 : "Clear";
   let light = (1 - 0.68 * night) * (1 - 0.35 * cloud);
   wetSurface.value = rainfall;
+  clumpMaterial.emissiveIntensity=.34*(1-night)+.025;
   rain.visible = !p.vault && rainfall > 0.01;
   rain.material.opacity = rainfall * 0.24;
   rain.position.set(p.x, h - 4 - ((time * 14) % 4), p.z);
@@ -2865,7 +2906,7 @@ function weatherTick(h, swim, sail) {
   const glowLvl = clamp(night + dawn * 0.45 + rainfall * 0.45, 0, 1);
   for (let wm of houseWindows) wm.emissiveIntensity = glowLvl * 1.45;
   if (lanternPool.length && villageLamps.length) {
-    const near = villageLamps
+    const near = villageLamps.concat(districtLamps).filter(l=>abs(l.x-p.x)<50 && abs(l.z-p.z)<50)
       .map((l) => ({ l, d: (l.x - p.x) ** 2 + (l.z - p.z) ** 2 }))
       .sort((a, b) => a.d - b.d);
     lanternPool.forEach((pl, i) => {
@@ -2877,6 +2918,13 @@ function weatherTick(h, swim, sail) {
       pl.position.set(it.l.x, it.l.y, it.l.z);
       pl.intensity = (14 + 3 * sin(time * 9 + i * 2.1)) * glowLvl;
     });
+  }
+  if(!p.vault){
+    const turn = abs(p.z)<6 && (abs(p.x-632)<7 || abs(p.x-728)<7) ? "Vijayanagara · North to the tank · South to the arcade"
+      : abs(p.z)<6 && abs(p.x-988)<9 ? "Palace fork · Either side rejoins the eastern highway"
+      : abs(p.x-110)<6 && abs(p.z)<6 ? "Royal Highway · East to the capital · Outer lanes north and south" : "";
+    if(turn && turn!==lastTurn) say(turn);
+    lastTurn=turn;
   }
   if (templeGate && !p.vault) {
     const td = hypot(p.x - templeGate.x, p.z - templeGate.z);
@@ -2894,7 +2942,7 @@ function weatherTick(h, swim, sail) {
       chime(261.63);
       setTimeout(() => chime(392.0), 420);
       setTimeout(() => chime(523.25), 900);
-      say("The temple gates open · Sacred sanctum revealed");
+      say("East road · Keep left of the shrine to reach the highway");
     } else if (td > 28) templeGate.belled = false;
     if (templeLight)
       templeLight.intensity = templeGate.open * (7.8 + 0.65 * sin(time * 4.5));
@@ -3162,7 +3210,23 @@ function equipment() {
   pole(bow, leatherW, 0, -0.29, 0.26, 0.046, 0.17, 0.046);
   pole(bow, brassW, 0, -0.2, 0.255, 0.042, 0.02, 0.042);
   pole(bow, brassW, 0, -0.38, 0.255, 0.042, 0.02, 0.042);
-  pole(bow, cream, 0, -0.29, 0.08, 0.006, 1.34, 0.006);
+  // The grip, not the centre of the bow mesh, belongs at the hand socket.
+  for(const part of bow.children) part.position.add(new V(0,.29,-.26));
+  const strings=[-1,1].map(()=>pole(bow,cream,0,0,0,.005,1,.005));
+  const nock=pole(bow,0xb59358,.025,0,0,.016,.86,.016);
+  nock.rotation.x=PI/2;
+  let draw=0;
+  bow.userData.animateDraw=dt=>{
+    draw=T.MathUtils.damp(draw,aiming && p.arrows && time>=nextHit-.18 ? 1 : 0,16,dt);
+    const pull=.38*draw;
+    strings.forEach((s,i)=>{
+      s.position.set(0,(i?1:-1)*.335,-.18-pull/2);
+      s.rotation.x=(i?1:-1)*atan2(pull,.67);
+      s.scale.y=hypot(.67,pull);
+    });
+    nock.visible=draw>.1;
+    nock.position.z=.25-pull;
+  };
   // Forged curved steel Talwar (thin beveled ExtrudeGeometry + katori disc guard + knuckle bow + pommel!)
   const bShape = new T.Shape();
   bShape.moveTo(0, 0);
@@ -3409,6 +3473,14 @@ function findTarget(range) {
       let fwd = dx * sin(yaw) - dz * cos(yaw);
       let off = abs(dx * cos(yaw) + dz * sin(yaw));
       if (fwd < -0.15 || off > 1.35 + d * 0.55) continue;
+      let obstructed=false;
+      for(let u=.18;u<d-.1;u+=.18){
+        const t=u/d;
+        if(blocked(p.x+dx*t,p.z+dz*t,.07,T.MathUtils.lerp(hero.position.y+1.25,ty,t))){
+          obstructed=true; break;
+        }
+      }
+      if(obstructed) continue;
       const sc = d * 0.5 + off;
       if (sc < score) {
         candidate = a;
@@ -3419,24 +3491,31 @@ function findTarget(range) {
   }
   return candidate;
 }
+let bufferedStrike=0;
 function attack() {
-  if (time < nextHit || cut) return;
+  if (cut || wheel || blocking || keys.x || keys.b || dodgeTimer>0 || !active || storyEngine?.isPhotoMode()) return;
+  if(time<nextHit){
+    if(nextHit-time<.15) bufferedStrike=nextHit+.09;
+    return;
+  }
+  bufferedStrike=0;
   if (p.mode === "boat" || floor(p.x, p.z) < -0.45)
     return say("Leave the boat or water to use weapons");
   if (!weapon && !p.arrows) return say("R · Craft more arrows");
   nextHit = time + [0.46, 0.38, 0.62][weapon];
   action = time + 0.55;
   attackUntil = time + 0.48;
-  hero.rotation.y = PI - yaw;
+  if(p.mode==="foot") hero.rotation.y = PI - yaw;
+  const firedWith=weapon;
   let range = [44, 3.1, 4.5][weapon];
   let candidate = findTarget(range);
   function impact(a, crit = false) {
     if (!a?.o.visible) return;
-    const dmg = (weapon === 2 ? 2 : 1) * (crit ? 2 : 1);
-    hitShake = crit ? 1.1 : weapon === 2 ? 0.9 : 0.6;
+    const dmg = (firedWith === 2 ? 2 : 1) * (crit ? 2 : 1);
+    hitShake = crit ? 1.1 : firedWith === 2 ? 0.9 : 0.6;
     hitFlash = crit ? 0.36 : 0.26;
-    hitStop = weapon ? (crit ? 0.055 : 0.036) : 0.015;
-    sfxWeapon(weapon ? 1 : 0);
+    hitStop = firedWith ? (crit ? 0.055 : 0.036) : 0.015;
+    sfxWeapon(firedWith ? 1 : 0);
     spawnHitSparks(
       a.o.position,
       crit ? 0xffe866 : a.isPred || a.hp ? 0xff7043 : 0xffe082,
@@ -3519,6 +3598,7 @@ function attack() {
     impact(candidate, false);
   } else {
     p.arrows--;
+    save();
     const isCrit = !!candidate?._crit;
     let o = group(scene, p.x, hero.position.y + 1.48, p.z);
     pole(o, aiming ? 0xffe296 : 0x9b6b3a, 0, 0, 0, 0.022, 0.98, 0.022);
@@ -3542,7 +3622,7 @@ function attack() {
                 : 1.24),
           candidate.z,
         ).sub(o.position)
-      : aimDir.clone().multiplyScalar(44);
+      : cam.position.clone().addScaledVector(aimDir,44).sub(o.position);
     let spd = aiming ? 56 : 44;
     let life = min(1.3, v.length() / spd);
     v.normalize();
@@ -3553,9 +3633,16 @@ function attack() {
       spd,
       life,
       grav: candidate || aiming ? 0.35 : 2.2,
-      hit: () => impact(candidate, isCrit),
-      hitAny: (tgt) => impact(tgt, aiming),
+      hitAny: (tgt) => impact(tgt, isCrit && tgt.o===candidate?.o),
     });
+  }
+}
+function discardArrow(s){
+  scene.remove(s.o);
+  // The shaft uses shared pole resources. Only the tip and flights are unique.
+  for(const child of s.o.children.slice(1)){
+    child.geometry.dispose();
+    child.material.dispose();
   }
 }
 function adventure(dt) {
@@ -3569,8 +3656,9 @@ function adventure(dt) {
   gear.forEach(
     (o, i) =>
       (o.visible =
-        i === weapon && p.mode !== "boat" && floor(p.x, p.z) > -0.45),
+        !blocking && i === weapon && p.mode !== "boat" && floor(p.x, p.z) > -0.45),
   );
+  if (gear[0].visible) gear[0].userData.animateDraw(dt);
   for (let sv of [...slashVfx]) {
     sv.life -= dt;
     if (sv.m) {
@@ -3609,28 +3697,32 @@ function adventure(dt) {
         s.v.clone().normalize(),
       );
     }
-    s.o.position.addScaledVector(s.v, (s.spd || 42) * min(dt, s.life));
-    s.life -= dt;
-    // Live mid-flight swept hit detection so free-aim & moving shots genuinely connect!
-    let hitLive = null;
-    const sweepPool = [...marks, ...foes, ...predators.filter((pr) => pr.hp > 0), ...(expansion ? expansion.getCombatTargets() : [])];
-    for (const tg of sweepPool) {
-      if (!tg.o?.visible || tg.dead || tg.alive === false) continue;
-      if (!tg.hp && !tg.isPred && !tg.isRes && (weapon || p.jobs[1] !== 1)) continue;
-      const dx = s.o.position.x - tg.x, dz = s.o.position.z - tg.z;
-      const ty = tg.o.position.y + (tg.isPred ? 0.65 : 1.05);
-      if (dx * dx + dz * dz < 0.85 && abs(s.o.position.y - ty) < (tg.isPred ? 0.8 : 1.1)) {
-        hitLive = tg; break;
+    // Sample the whole flight segment in order, including obstructions between frames.
+    const distance=(s.spd||42)*min(dt,s.life);
+    const steps=max(1,Math.ceil(distance/.16));
+    const pool=[...marks,...foes,...predators.filter(pr=>pr.hp>0),...(expansion?.getCombatTargets()||[])];
+    let stopped=false;
+    for(let n=0;n<steps && !stopped;n++){
+      const q=s.o.position.addScaledVector(s.v,distance/steps);
+      if(q.y<surface(q.x,q.z) || blocked(q.x,q.z,.05,q.y)){
+        stopped=true;
+        break;
+      }
+      for(const target of pool){
+        if(!target.o?.visible || target.dead || target.alive===false || target.fallUntil>time) continue;
+        if(!target.hp && !target.isPred && !target.isRes && p.jobs[1]!==1) continue;
+        const radius=target.isPred ? .83 : .54;
+        if((q.x-target.x)**2+(q.z-target.z)**2>radius*radius) continue;
+        const dy=q.y-target.o.position.y;
+        if(dy<-.1 || dy>(target.isPred?1.48:2.1)) continue;
+        s.hitAny(target);
+        stopped=true;
+        break;
       }
     }
-    if (
-      hitLive ||
-      s.life <= 0 ||
-      blocked(s.o.position.x, s.o.position.z, 0.05, s.o.position.y)
-    ) {
-      if (hitLive && s.hitAny) s.hitAny(hitLive);
-      else if (s.life <= 0) s.hit();
-      scene.remove(s.o);
+    s.life-=dt;
+    if(stopped || s.life<=0){
+      discardArrow(s);
       shots.splice(shots.indexOf(s), 1);
     }
   }
@@ -3735,7 +3827,7 @@ function adventure(dt) {
     "   ·   " +
     weapons[weapon] +
     (!weapon ? "  × " + p.arrows : "") +
-    "   ·   F  Use  ·  " +
+    (blocking ? " · Guard · " : weapon<3 ? (time<nextHit ? " · Recovering · " : !weapon && !p.arrows ? " · R Craft arrows · " : " · F Attack · ") : " · F Use · ") +
     rank() +
     " " +
     p.honor;
@@ -3953,6 +4045,7 @@ function portrait(o) {
 }
 function clearInput() {
   keys = {};
+  bufferedStrike=0;
   mouseDown = aiming = blocking = drag = wheel = false;
   panX = panY = 0;
   focus = null;
@@ -4061,7 +4154,7 @@ function menu() {
 function controls(back) {
   panel(
     "Controls",
-    "<p>W A S D &nbsp; Move · Boat: W/S thrust/reverse, A/D rudder steer<br>Shift &nbsp; Sprint, gallop or fast-swim · C &nbsp; Walk<br>Mouse or ← → &nbsp; Turn camera · ↑ ↓ &nbsp; Tilt<br>1 Bow · 2 Talwar · 3 Spear · X/B hold · Shield block · G · Dodge roll<br>Space · Jump or skip scene · Ctrl · Crouch<br>Q hold / Mouse wheel · Equipment radial wheel<br>Right click hold · Aim (ADS) · F / Left click · Attack · V · Cycle Camera (Wide / RDR2 Near / Close)<br>J · Story missions (18) · H · Call horse · R · Craft arrows<br>E · Talk, enter homes/temple, rob fallen NPCs, fish, rest, open chest, board/dock boat<br>M · World Map · I / Tab · Satchel · Esc · Pause</p><p>Travel straight east along the Royal Highway from King’s Bridge through Agricultural Village, Vijayanagara Capital, and the Royal Palace, or sail south and west to Fishing Village and the Hidden River Settlement. Progress saves automatically on this device.</p>",
+    "<p>W A S D &nbsp; Move · Boat: W/S thrust/reverse, A/D rudder steer<br>Shift &nbsp; Sprint, gallop or fast-swim · C &nbsp; Walk<br>Mouse or ← → &nbsp; Turn camera · ↑ ↓ &nbsp; Tilt<br>1 Bow · 2 Talwar · 3 Spear · X/B hold · Shield block · G · Dodge roll<br>Space · Jump or skip scene · Ctrl · Crouch<br>Hold Q · All equipment · Scroll · Cycle weapons<br>Right click hold · Aim (ADS) · F / Left click · Attack or hold to repeat · V · Cycle Camera (Wide / RDR2 Near / Close)<br>J · Story missions (18) · H · Call horse · R · Craft arrows<br>E · Talk, enter homes/temple, rob fallen NPCs, fish, rest, open chest, board/dock boat<br>M · World Map · I / Tab · Satchel · Esc · Pause</p><p>Keep left of the shrine for the east passage or ride the outer temple lanes. Follow the Royal Highway from King’s Bridge through Agricultural Village, Vijayanagara Capital, and the Royal Palace, or sail south and west to Fishing Village and the Hidden River Settlement. Progress saves automatically on this device.</p>",
     back,
   );
 }
@@ -5182,11 +5275,14 @@ function person(color) {
       model.position.y = 0;
       model.position.z = 0;
     }
-    if (ride) {
+    const handling=player && !swimming && !blocking && weapon<3 && !cut;
+    if (ride || handling) {
+      if(ride){
       model.position.y = 0.898 - pelvis.position.y;
       // Neutralize the sitting clip's backward hip translation in rider space.
       model.position.z = 0;
       model.position.z = -root.worldToLocal(pelvis.getWorldPosition(new V())).z;
+      }
       const invRoot = root.getWorldQuaternion(new T.Quaternion());
       function align(part, end, x, y, z) {
         const b = bone(part),
@@ -5207,13 +5303,42 @@ function person(color) {
           new T.Quaternion().setFromUnitVectors(current, target),
         );
       }
-      for (let side of ["l", "r"]) {
+      if(ride) for (let side of ["l", "r"]) {
         let s = side === "l" ? 1 : -1;
         align("thigh_" + side, "calf_" + side, 0.27 * s, -0.19, 0.274);
         align("calf_" + side, "foot_" + side, 0.026 * s, -0.435, -0.13);
         align("foot_" + side, "ball_" + side, 0.038 * s, -0.055, 0.17);
+        if(handling && (side==="r" || (!weapon && aiming)))continue;
         align("upperarm_" + side, "lowerarm_" + side, 0.046 * s, -0.24, 0.12);
         align("lowerarm_" + side, "hand_" + side, -0.125 * s, -0.105, 0.214);
+      }
+      if(handling){
+        const strike=clamp(1-(attackUntil-time)/.48,0,1);
+        const reach=sin(strike*PI);
+        const raised=aiming || attackUntil>time;
+        if(weapon===0 && raised){
+          align("upperarm_r","lowerarm_r",-.13,-.06,.31);
+          align("lowerarm_r","hand_r",.05,.045,.29);
+          align("upperarm_l","lowerarm_l",.12,-.10,.20);
+          align("lowerarm_l","hand_l",-.32,.12,-.06+reach*.23);
+        }else if(weapon===2 && raised){
+          align("upperarm_r","lowerarm_r",-.13,-.25,.03+.37*reach);
+          align("lowerarm_r","hand_r",.04,.12,.27);
+        }else if(ride || (weapon!==1 && !raised)){
+          align("upperarm_r","lowerarm_r",-.12,-.26,.04);
+          align("lowerarm_r","hand_r",-.055,-.12,.26);
+        }
+        // Keep the grip on the animated palm without inheriting wrist roll.
+        const held=gear[weapon];
+        if(held){
+          const grip=root.hand.getWorldQuaternion(new T.Quaternion()).invert().multiply(invRoot);
+          const angle=weapon===0 ? (raised ? pitch*.55 : .26)
+            : weapon===2 ? (raised ? -.92 : -2.65)
+            : (raised ? 1.62+reach*.55 : 2.85);
+          held.quaternion.copy(grip).multiply(new T.Quaternion().setFromEuler(
+            new T.Euler(angle,0,weapon===0 ? (raised ? -.11 : .55) : .17)
+          ));
+        }
       }
       rideApplied = true;
     } else model.position.set(0, 0, 0);
@@ -5468,6 +5593,10 @@ function heart(x, z) {
     clamp((abs(z - 48) - 5) / 14, 0, 1) *
     5 *
     sin(z * 0.12);
+  if(x>103 && abs(z)<39){
+    const ramp=clamp((x-103)/43,0,1);
+    h=T.MathUtils.lerp(h,1.68+3.9*ramp,clamp((39-abs(z))/13,0,1));
+  }
   return h - max(0, 1 - abs(x - 37 - bend) / 6) * (h + 2);
 }
 function floor(x, z) {
@@ -5560,7 +5689,9 @@ const lanes = [
   ...seaLanes,
 ];
 function trailDist(x, z) {
-  let d = Infinity;
+  // The east edge of the temple overlaps the first streamed terrain tile.
+  // Respect local roads there as well as the long-distance route network.
+  let d = abs(x)<155 && abs(z)<105 ? road(x,z)**2 : Infinity;
   for (let [a, b, c, f] of lanes) {
     let dx = c - a,
       dz = f - b,
@@ -5614,8 +5745,8 @@ function height(x, z) {
   if (edge <= 0) return heart(x, z);
   let h = wild(x, z);
   // Smooth straight East-West Royal Highway grading outside core heart(x,z)
-  if (x > 120 && x < 1480 && abs(z) < 34) {
-    const hwBlend = clamp((34 - abs(z)) / 20, 0, 1) * clamp((1480 - x) / 60, 0, 1) * clamp((x - 120) / 40, 0, 1);
+  if (x > 120 && x < 1480 && abs(z) < 65) {
+    const hwBlend = clamp((65 - abs(z)) / 49, 0, 1) * clamp((1480 - x) / 60, 0, 1) * clamp((x - 120) / 40, 0, 1);
     const hwY = 5.2 + 0.65 * sin(x * 0.004);
     h = T.MathUtils.lerp(h, hwY, hwBlend * hwBlend * (3 - 2 * hwBlend));
   }
@@ -5624,6 +5755,14 @@ function height(x, z) {
   if(x>1170 && abs(z)<1260){
     const mix = clamp((x-1170)/230,0,1)*clamp((1260-abs(z))/450,0,1);
     h = T.MathUtils.lerp(h,plateau(x,z),mix*mix*(3-2*mix));
+  }
+  if(x>590 && x<770 && abs(z)<84){
+    const k=clamp((90-abs(x-680))/26,0,1)*clamp((84-abs(z))/22,0,1);
+    h=T.MathUtils.lerp(h,5.2,k*k*(3-2*k));
+  }
+  if(abs(x-1030)<69 && abs(z)<54){
+    const k=clamp((69-abs(x-1030))/21,0,1)*clamp((54-abs(z))/21,0,1);
+    h=T.MathUtils.lerp(h,5.2,k*k*(3-2*k));
   }
   for (let a of outerCamps) {
     const rMax = a.id>=33 ? 76 : a.id === 21 ? 22 : a.id === 23 ? 32 : 50;
@@ -5637,11 +5776,38 @@ function height(x, z) {
   }
   return h;
 }
+const travelRingGeometry=new T.TorusGeometry(.55,.055,8,24);
 const chunks = new Map(),
   roadsides = [],
   trunk = new T.CylinderGeometry(0.28, 0.47, 1, 7),
   bark = new T.MeshStandardMaterial({ color: 0x503725 });
-let ground,
+// A shared clump with bent, tapered blades. Only nearby terrain draws these.
+function grassClump(){
+  const pos=[],col=[];
+  for(let i=1;i<=19;i++){
+    const a=i*2.39996, x=sin(a)*.13*Math.sqrt(i),z=cos(a)*.13*Math.sqrt(i);
+    const h=.22+.23*(.5+.5*cos(i*19)), w=.014+.006*sin(i);
+    const dx=sin(a)*.17,dz=cos(a)*.17;
+    const v=(u,f)=>{
+      pos.push(x+u*w*cos(a)+dx*f*f,h*f,z-u*w*sin(a)+dz*f*f);
+      const light=.28+.72*f;
+      col.push((.15+.07*sin(i))*light,(.215+.07*sin(i))*light,.041*light);
+    };
+    v(-1,0);v(1,0);v(-.72,.52);
+    v(-.72,.52);v(1,0);v(.72,.52);
+    v(-.72,.52);v(.72,.52);v(0,1);
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(col,3));
+  g.computeVertexNormals();
+  return g;
+}
+const clumpGeometry=grassClump();
+const clumpMaterial=new T.MeshLambertMaterial({
+  side:T.DoubleSide,vertexColors:true,emissive:0x55682a,emissiveIntensity:.32
+});
+let ground, beaconStone,
   sector = "";
 function regionTile(i, j) {
   let x = i * 96 - 48,
@@ -5671,9 +5837,10 @@ function regionTile(i, j) {
   }
   geo.setAttribute("color", new T.Float32BufferAttribute(c, 3));
   geo.computeVertexNormals();
+  beaconStone ??= new T.MeshStandardMaterial({...archTex.stone,color:0xc8ad87});
   ground ??= groundMat();
   mesh(root, geo, ground, x, 0, z).castShadow = false;
-  let sets = [[], [], []];
+  let sets = [[], [], [], []];
   function instance(slot, x, y, z, w, h, ang) {
     let o = new T.Object3D();
     o.position.set(x, y, z);
@@ -5682,6 +5849,20 @@ function regionTile(i, j) {
     o.updateMatrix();
     sets[slot].push(o.matrix);
   }
+  // Sample the rendered terrain triangles so the roots meet sloped ground.
+  const treeSeed=random;
+  for(let k=0;k<1600;k++){
+    const u=rand()*n,v=rand()*n,ix=Math.floor(u),iz=Math.floor(v);
+    const f=u-ix,g=v-iz, at=iz*(n+1)+ix;
+    const X=x-48+3*u,Z=z-48+3*v;
+    const density=.52+.28*sin(X*.36+sin(Z*.4))+.26*cos(Z*.51-X*.31);
+    if(rand()>density || c[at*3]>.6)continue;
+    const h0=pos.getY(at),h1=pos.getY(at+1),h2=pos.getY(at+n+1),h3=pos.getY(at+n+2);
+    const Y=f+g<1?h0+(h1-h0)*f+(h2-h0)*g:h3+(h2-h3)*(1-f)+(h1-h3)*(1-g);
+    if(Y<.6 || abs(h0-h3)>3.6 || (abs(Z)<5 && X<1420 && X>140))continue;
+    instance(3,X,Y-.04,Z,.9+rand(),.47+rand()*.85,rand()*6.28);
+  }
+  random=treeSeed;
   let near = camps
     .slice(8)
     .filter((a) => abs(a.x - x) < 94 && abs(a.z - z) < 94);
@@ -5692,14 +5873,21 @@ function regionTile(i, j) {
     if (
       Y < 1 ||
       trailDist(X, Z) < 7.5 ||
+      (X<108 && X>84 && abs(Z)<20) ||
+      (abs(X-680)<60 && abs(Z)<61) ||
+      (X>145 && X<982 && abs(Z)<19) ||
       near.some((a) => hypot(a.x - X, a.z - Z) < (a.id>=33 ? 44 : a.id >= 21 ? 30 : 25))
     )
       continue;
     let dense = 0.5 + 0.33 * sin(X * 0.023) + 0.32 * cos(Z * 0.039);
     if (k < 70 && rand() < dense) {
       let h = 5 + rand() * 9;
-      instance(0, X, Y + h * 0.44, Z, 1, h * 1.18, 0);
-      for (let m = 0; m < 3; m++) instance(1, X, Y + h, Z, 7, 7.5, m * 1.047);
+      const width=4.2+h*.31, turn=sin(X*2.13+Z)*PI;
+      instance(0, X, Y + h * 0.32, Z, .58+h*.03, h*.94, turn);
+      for(let m=0;m<3;m++){
+        const a=turn+m*2.094;
+        instance(1,X+sin(a)*width*.17,Y+h*(.69+.055*m),Z+cos(a)*width*.17,width,width*.94,a);
+      }
       rocks.push({ x: X, z: Z, r: 0.39, h: Y + h });
     } else if (k > 70)
       instance(2, X, Y - 0.14, Z, 1 + rand(), 0.5 + rand(), rand() * 3.14);
@@ -5708,58 +5896,24 @@ function regionTile(i, j) {
     if (!matrices.length) return;
     let template = tiles.find((v) => v.i === (k === 1 ? 1 : 3)).inst;
     let o = new T.InstancedMesh(
-      k ? template.geometry : trunk,
-      k ? template.material : bark,
+      k===3 ? clumpGeometry : k ? template.geometry : trunk,
+      k===3 ? clumpMaterial : k ? template.material : bark,
       matrices.length,
     );
     matrices.forEach((m, l) => o.setMatrixAt(l, m));
+    if(k===3){root.userData.grass=o;o.visible=false;o.computeBoundingSphere();}
     o.castShadow = k < 2;
+    o.receiveShadow = true;
     root.add(o);
   });
   for (let a of camps.slice(8, 21))
     if (a.x >= x - 48 && a.x < x + 48 && a.z >= z - 48 && a.z < z + 48) {
       let y = a.h;
-      for (let l = 0; l < 10; l++) {
-        let u = (l * PI) / 5,
-          X = a.x + 17 * sin(u),
-          Z = a.z + 17 * cos(u);
-        if (trailDist(X, Z) < 4) continue;
-        if ([8, 11, 13, 20].includes(a.id)) {
-          for (let v = 0; v < 6; v++)
-            box(
-              root,
-              0xb99368,
-              X,
-              y + v * 1.55,
-              Z,
-              6 - v * 0.61,
-              1.75,
-              6 - v * 0.61,
-            );
-          for (let s of [-1, 1])
-            pole(root, 0x966747, X + s * 2.7, y + 3, Z, 1.21, 7, 1.21);
-        } else {
-          box(root, cream, X, y + 1, Z, 5, 3.8, 4);
-          box(root, brown, X, y + 1, Z + 2.06, 1.23, 2.3, 0.2);
-          for (let v = 0; v < 8; v++)
-            box(
-              root,
-              0x713627,
-              X,
-              y + 3 + v * 0.24,
-              Z,
-              6.6 - v * 0.66,
-              0.26,
-              6 - v * 0.61,
-            );
-        }
-        rocks.push({ x: X, z: Z, r: 3.85, h: y + 10 });
-      }
       // Stepped octagonal stone compass-altar with glowing flame beacon & fluttering camp banner
       for (let l = 0; l < 3; l++)
         box(
           root,
-          0xb99368,
+          beaconStone,
           a.x,
           y + 0.18 + l * 0.34,
           a.z,
@@ -5767,9 +5921,9 @@ function regionTile(i, j) {
           0.34,
           2.8 - l * 0.65,
         );
-      mesh(
+      root.userData.travelRing=mesh(
         root,
-        new T.TorusGeometry(0.55, 0.055, 8, 24),
+        travelRingGeometry,
         gold,
         a.x,
         y + 1.85,
@@ -5804,9 +5958,15 @@ function regionTile(i, j) {
             7,
           );
     }
-  chunks.set(key, { root, geo, rocks });
+  chunks.set(key, { root, geo, rocks, x, z });
 }
 function stream() {
+  for(const {root,x,z} of chunks.values()){
+    const grass=root.userData.grass;
+    if(!grass) continue;
+    grass.visible=abs(x-p.x)<88 && abs(z-p.z)<88;
+    grass.count=Math.ceil(grass.instanceMatrix.count*clamp(prefs.cover??.8,.18,1));
+  }
   let u = Math.floor(p.x / 96) + 1,
     v = Math.floor(p.z / 96),
     key = u + "," + v;
@@ -6194,7 +6354,9 @@ function world() {
     a.scale.setScalar(w);
     if (x === 96 && z === 0) {
       // Enterable Ancient Temple! Open central corridor through the bronze gates into the glowing garbhagriha sanctum!
-      obstacles.push({ x: x + 3.2 * w, z, rx: 1.6 * w, rz: 6.1 * w, h: y + 28 }); // back east wall
+      // Keep the shrine protected and leave a narrow eastern passage on its north side.
+      obstacles.push({x:x+3.2*w,z:z+2.5*w,rx:1.6*w,rz:3.5*w,h:y+28});
+      obstacles.push({x:x+.25*w,z,rx:.6*w,rz:w,h:y+4});
       obstacles.push({ x, z: z - 4.5 * w, rx: 5.4 * w, rz: 1.6 * w, h: y + 28 }); // north wall
       obstacles.push({ x, z: z + 4.5 * w, rx: 5.4 * w, rz: 1.6 * w, h: y + 28 }); // south wall
       obstacles.push({ x: x - 4.8 * w, z: z - 3.6 * w, rx: 0.7 * w, rz: 2.3 * w, h: y + 28 }); // west gate north pier
@@ -6216,13 +6378,17 @@ function world() {
         box(a, stone, 0, h + 0.68, 0, r * 1.4, 1.65, r * 2);
       } else {
         // Hollow walk-in stone temple sanctum chamber on lower 3 tiers!
-        box(a, stone, 3.3, h + 0.68, 0, 1.8, 1.65, r * 2);
+        box(a, stone, 3.3, h+.68, (r-1)/2, 1.8, 1.65, r+1);
+        box(a, stone, 3.3, h+.68, -(r+2.6)/2, 1.8, 1.65, r-2.6);
         box(a, stone, 0, h + 0.68, -4.4, r * 1.4, 1.65, 3.0);
         box(a, stone, 0, h + 0.68, 4.4, r * 1.4, 1.65, 3.0);
         if (j === 2) box(a, stone, 0, h + 1.25, 0, r * 1.4, 0.45, r * 2);
       }
-      box(a, 0x966747, 0, h + 1.44, 0, r * 1.52, 0.33, r * 2.14);
+      if(x===96 && z===0 && j<2){
+        for(const side of [-1,1]) box(a,0x966747,0,h+1.44,side*(r*1.07+2.9)/2,r*1.52,.33,r*1.07-2.9);
+      }else box(a, 0x966747, 0, h + 1.44, 0, r * 1.52, 0.33, r * 2.14);
       for (let k = -3; k <= 3; k++) {
+        if(x===96 && z===0 && j<3 && k===0) continue;
         let u = k * r * 0.28;
         box(a, 0xd4af7a, -r * 0.72, h + 0.67, u, 0.45, 1.32, r * 0.2);
         box(a, 0x72533a, -r * 0.764, h + 0.69, u, 0.16, 0.97, r * 0.144);
@@ -6318,7 +6484,11 @@ function world() {
         roughness: 0.84,
       });
       // Deep sanctum backdrop moved back so player can walk inside the Ancient Temple and stand before Rama's shrine!
-      box(gRoot, sanctumWall, 2.2, 2.25, 0, 0.24, 4.5, 5.2);
+      box(gRoot,sanctumWall,2.2,2.25,.8,.24,4.5,3.6);
+      box(gRoot,sanctumWall,3.3,3.86,-1.8,2.6,1.28,1.6);
+      box(gRoot,stone,3.35,1.6,-2.57,2.4,3.2,.14);
+      box(gRoot,brassGold,4.51,3.18,-1.8,.13,.12,1.66);
+      for(let i=0;i<10;i++)box(gRoot,stone,-1.1+i*.68,-.055,-1.8,.66,.14,1.31);
       for (let s of [-1, 1]) {
         box(gRoot, sanctumWall, -1.3, 2.25, s * 2.5, 7.2, 4.5, 0.24);
         pole(gRoot, brassGold, -3.5, 0.5, s * 1.45, 0.28, 0.9, 0.28);
@@ -6360,6 +6530,7 @@ function world() {
       innerSanctumGlow.position.set(sOff - 1.2, 2.8, 0);
       gRoot.add(innerSanctumGlow);
       for (let sd of [-1, 1]) {
+        if(sd<0) continue;
         pole(gRoot, brassGold, sOff - 1.1, 0.72, sd * 1.35, 0.14, 1.44, 0.14);
         ball(gRoot, new T.MeshBasicMaterial({ color: 0xffd27a }), sOff - 1.1, 1.54, sd * 1.35, 0.18, 0.26, 0.18);
       }
@@ -7303,7 +7474,7 @@ function world() {
   boat = ship();
   horse = mount();
   equipment();
-  updateDistricts = buildDistricts(T,scene,archTex,obstacles);
+  updateDistricts = buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist,houseWindows,lamps:districtLamps,weave:getWeave()});
   neighbors();
   // Round brass-rimmed Indian shield (dhal) for active block (hold X / B)
   shieldMesh = group(hero.body, -0.38, 0.22, 0.22);
@@ -7863,7 +8034,8 @@ function start(resume, demo = false) {
   cut = null;
   $("film").hidden = true;
   until = nextHit = 0;
-  shots.splice(0).forEach((s) => scene.remove(s.o));
+  shots.splice(0).forEach(discardArrow);
+  bufferedStrike=0;
   altitude = vertical = attackUntil = panX = panY = 0;
   action = 0;
   speed = 0;
@@ -8203,7 +8375,7 @@ function loop(now) {
     m.sm.opacity = Math.sin(life * PI) * 0.22;
   }
   if (hitStop > 0) { hitStop = max(0, hitStop - dt); dt *= 0.18; }
-  if (mouseDown && active && !cut && !wheel && weapon < 3 && p.mode !== "boat") useItem();
+
   let ride = p.mode === "horse",
     sail = p.mode === "boat",
     yPre = floor(p.x, p.z),
@@ -8218,6 +8390,7 @@ function loop(now) {
   if (cut) keys = {};
   blocking = !!(keys.x || keys.b) && !sail && !swim && !cut && dodgeTimer <= 0;
   if (dodgeTimer > 0) dodgeTimer = max(0, dodgeTimer - dt);
+  if ((mouseDown || keys.f || bufferedStrike>time) && time>=nextHit && !sail && !swim && weapon<3 && (weapon || p.arrows)) attack();
   let a = (keys.w || 0) - (keys.s || 0),
     b = (keys.d || 0) - (keys.a || 0),
     moving = a || b,
@@ -8365,6 +8538,7 @@ function loop(now) {
     let diff = atan2(sin(angle - hero.rotation.y), cos(angle - hero.rotation.y));
     hero.rotation.y += diff * min(1, dt * 12);
   }
+  if(!ride && !sail && !swim && (aiming || time<attackUntil) && !cut) hero.rotation.y=PI-yaw;
   v = hypot(p.x - ox, p.z - oz);
   let y = floor(p.x, p.z),
     h = sail
@@ -8696,6 +8870,15 @@ function loop(now) {
     cam.position.y += (Math.random() - 0.5) * shake;
   }
   cam.lookAt(center);
+  // Chunk meshes are in world coordinates. Hide the marker only along the camera arm.
+  for(const {root} of chunks.values()){
+    const ring=root.userData.travelRing;
+    if(!ring)continue;
+    const pos=ring.position, dx=pos.x-center.x, dz=pos.z-center.z;
+    const along=dx*ray.x+dz*ray.z;
+    ring.visible=!(along>0 && along<length+.7 && abs(dx*ray.z-dz*ray.x)<.94 &&
+      abs(pos.y-center.y-along*ray.y)<1.25);
+  }
   horse.visible = ride || horse.position.distanceTo(cam.position) > 2.1;
   cinema();
   storyEngine?.directCamera();
@@ -8729,7 +8912,6 @@ let prefs = {
   dy = 0,
   panX = 0,
   panY = 0,
-  hanging = 0,
   lantern,
   glow,
   lockPending = false,
@@ -8779,7 +8961,12 @@ document.addEventListener("pointerlockchange", () => {
 });
 function equip(n) {
   weapon = (n + weapons.length) % weapons.length;
-  hanging = 0.28;
+  bufferedStrike=0;
+  mouseDown=false;
+  keys.f=0;
+  if(weapon>=3) aiming=false;
+  attackUntil=action=0;
+  say(weapons[weapon]+(weapon===0?" · "+p.arrows+" arrows":""));
   tone(260 + weapon * 30, 0.09);
   save();
 }
@@ -8959,8 +9146,7 @@ function toolsTick(dt, now) {
       }
     }
   }
-  hanging = max(0, hanging - dt);
-  gear.forEach((o) => o.scale.setScalar(1 - (0.8 * hanging) / 0.28));
+
   frameCount++;
   if (now - startFrame > 1500) {
     fps = Math.round((1000 * frameCount) / (now - startFrame));
@@ -8985,7 +9171,7 @@ oncontextmenu = (e) => {
 };
 onpointerdown = (e) => {
   if (!active || storyEngine?.isPhotoMode() || cut || wheel || e.target !== renderer.domElement) return;
-  if (e.button === 2) {
+  if (e.button === 2 && weapon<3 && p.mode!=="boat") {
     aiming = true;
     lock();
     return;
@@ -9029,7 +9215,8 @@ onpointermove = (e) => {
 };
 onwheel = (e) => {
   if (!active || storyEngine?.isPhotoMode() || cut) return;
-  const next = (weapon + Math.sign(e.deltaY) + weapons.length) % weapons.length;
+  if(!e.deltaY || wheel) return;
+  const next = weapon>=3 ? 0 : (weapon + Math.sign(e.deltaY) + 3) % 3;
   chosen = next;
   equip(next);
   $("wheel").hidden = false;
@@ -9114,6 +9301,7 @@ onkeydown = (e) => {
   }
   if (k === "r" && p.arrows < 16) {
     p.arrows = 16;
+    save();
     say("Quiver replenished");
   }
   if (k === "j") storyEngine ? storyEngine.openJournal("story") : expansion?.missionsMenu(close);

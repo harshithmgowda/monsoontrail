@@ -23,10 +23,13 @@ export const extraCamps = [
 // Straight continuous highways + winding mountain passes + branching routes
 export const extraLanes = [
   // Straight East-West Royal Highway (uninterrupted flat riding road!)
-  [92, 0, 360, 0],
+  [146,0,360,0],
   [360, 0, 680, 0],
-  [680, 0, 1020, 0],
-  [1020, 0, 1420, 0],
+  [680,0,728,0],[728,0,988,0],[988,0,1020,0],[1072,0,1420,0],
+  ...[-1,1].flatMap(s=>[
+    [632,0,632,40*s],[632,40*s,680,40*s],[680,40*s,728,40*s],[728,40*s,728,0],
+    [988,0,1008,26*s],[1008,26*s,1054,26*s],[1054,26*s,1072,0],
+  ]),
   [1420, 0, 1800, 900],
   // Coastal & Plantation Road
   [-26, 0, -88, 125],
@@ -39,10 +42,10 @@ export const extraLanes = [
   [360, 0, 310, -220],
   [360, 0, 520, -210],
   [520, -210, 640, -140],
-  [640, -140, 680, 0],
-  [680, 0, 910, 740],
-  [680, 0, 920, -420],
-  [1020, 0, 1270, 170],
+  [640,-140,680,-40],
+  [680,40,910,740],
+  [728,-40,920,-420],
+  [1054,26,1270,170],
   [310, -220, 310, -480],
   [310, -480, 125, -820],
   [125, -820, 170, -1530],
@@ -312,14 +315,15 @@ export function createExpansion(api) {
     rTex.wrapS = T.RepeatWrapping; rTex.repeat.set(22, 1); rTex.colorSpace = T.SRGBColorSpace;
     const hwMat = new T.MeshStandardMaterial({
       map: rTex,
-      roughness: 0.42,
+      opacity:.21,
+      roughness: 0.76,
       metalness: 0.16,
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
-    const hwSegs = 64, hwX0 = 140, hwX1 = 1420, hwW = 10.6;
+    const hwSegs = 512, hwX0 = 140, hwX1 = 1420, hwW = 10.6;
     const hwGeo = new T.BufferGeometry();
     const hwPos = [], hwUv = [], hwIdx = [];
     for (let i = 0; i <= hwSegs; i++) {
@@ -350,9 +354,9 @@ export function createExpansion(api) {
     const pudTex = new T.CanvasTexture(pudC);
     const hwPudMat = new T.MeshStandardMaterial({
       color: 0xbaa88c,
-      alphaMap: pudTex,
+      map: pudTex,
       transparent: true,
-      opacity: 0.46,
+      opacity: 0.31,
       roughness: 0.08,
       metalness: 0.42,
       depthWrite: false,
@@ -360,6 +364,7 @@ export function createExpansion(api) {
       polygonOffsetFactor: -3,
     });
     for (let px = 175; px <= 1040; px += 38) {
+      if(px>1020 && px<1050) continue;
       const pz = sin(px * 0.13) * 2.1;
       const pm = new T.Mesh(new T.PlaneGeometry(3.8 + (px % 2), 1.8 + (px % 2) * 0.4).rotateX(-PI / 2), hwPudMat);
       pm.position.set(px, height(px, pz) + 0.08, pz);
@@ -535,6 +540,10 @@ export function createExpansion(api) {
     // 6. Vijayanagara Capital (680, 0) — grand walled city, colonnaded boulevard, stepped tank (Kalyani) & furnished pavilion!
     {
       const [cx, cz] = [680, 0], cy = height(cx, cz);
+      for(const side of [-1,1]){
+        for(const gate of [-24,24])api.addBoxObstacle(cx+gate,side*8.5,2.6,2.6,cy+10);
+        for(let i=-2;i<=2;i++)api.addBoxObstacle(cx+i*9,side*8.5,.42,.42,cy+6.4);
+      }
       // Monumental sandstone city gate arch straddling straight Royal Highway
       for (let s of [-1, 1]) {
         box(scene, stoneM, cx - 24, cy + 5, cz + s * 8.5, 5.2, 10, 5.2);
@@ -647,7 +656,7 @@ export function createExpansion(api) {
     addEnterableHouse(-14, -13, 0xf2e4cc, 0x913c24);
 
     // 11. Roadside Campsites (rest/heal/change time of day!)
-    [[14, 4], [190, 0], [500, 0], [850, 0], [310, -350], [-24, 65]].forEach(([x, z], i) => {
+    [[14, 4], [190, -5.6], [505, 6], [850, -6], [310, -350], [-24, 65]].forEach(([x, z], i) => {
       const y = height(x, z), g = group(scene, x, y, z);
       for (let k = 0; k < 6; k++) {
         const a = (k / 6) * PI * 2;

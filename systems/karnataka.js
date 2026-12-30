@@ -1,3 +1,4 @@
+import {tiledRoof,contactMaterial,frontage,watchtower} from "./masonry.js";
 // A compressed, fictional circuit. IDs are persisted in the travel register.
 export const settlements = [
   [1680,-300,"Hampi","Shilpa","Nagesh","The chariot","My father cut those wheels. As a girl I kept waiting for the chariot to leave. Now I watch travellers come to it.","I sell limes to the carvers. They pay me in little stone birds."],
@@ -22,23 +23,62 @@ road([1880,0],[1880,340]);
 road([2270,0],[2270,340]);
 road([1270,170],[1270,480],[1540,480]);
 road([1880,480],[1880,760],[1800,900]);
-road([360,0],[500,0],[680,0]);
+road([360,0],[500,0],[632,0],[680,0]);
 
-export function buildDistricts(T,scene,archTex,obstacles){
-  const box=new T.BoxGeometry(), roof=new T.CylinderGeometry(.19,.71,1,4).rotateY(Math.PI/4),
+export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist,houseWindows,lamps,weave}){
+  // Rows share materials and instance batches with the village houses.
+  const streets=[];
+  for(const side of [-1,1]){
+    for(const x of [645,655,665,695,705,715]){
+      streets.push([x,side*53]);
+      if(x!==665 && x!==695) streets.push([x,side*21]);
+    }
+  }
+  const blocks=[{x:680,z:0,h:5.2,streets}];
+  for(const x of [191,277,421,569,787,875,950]){
+    const streets=[];
+    for(const [i,offset] of [-15,-5,5,15].entries()){
+      const u=x+offset;
+      const side=i%2===0?1:-1;
+      streets.push([u,side*11]);
+      if(i===1 || i===2)streets.push([u,-side*11]);
+    }
+    blocks.push({x,z:0,h:height(x,0),streets});
+  }
+  // Match the positions of the old circular camps and preserve their approach roads.
+  for(const a of camps.slice(8,21)){
+    const ring=[];
+    for(let i=0;i<10;i++){
+      const theta=i*Math.PI/5, dx=17*Math.sin(theta), dz=17*Math.cos(theta);
+      if(trailDist(a.x+dx,a.z+dz)<4) continue;
+      ring.push({dx,dz,theta,i});
+    }
+    blocks.push({...a,ring,fort:[8,11,13,20].includes(a.id)});
+  }
+  const box=new T.BoxGeometry(), roof=tiledRoof(T),
     round=new T.CylinderGeometry(.5,.5,1,12), orb=new T.SphereGeometry(.5,12,8),
     wheel=new T.CylinderGeometry(.5,.5,1,24).rotateX(Math.PI/2);
-  const types={stone:box,wood:box,plaster:box,roof,column:round,jar:orb,wheel,cloth:box,fruit:orb};
+  const types={stone:box,wood:box,plaster:box,roof,column:round,jar:orb,wheel,cloth:box,fruit:orb,window:box,brass:orb,shade:new T.PlaneGeometry().rotateX(-Math.PI/2)};
   const materials={};
   for(const key in types) materials[key]=new T.MeshStandardMaterial({
     roughness:.86,...archTex[({column:'stone',wheel:'stone',jar:'plaster'})[key]||key]
   });
-  const groups=settlements.map((town,index)=>{
+  materials.roof.vertexColors=true;
+  materials.cloth.map=weave;
+  materials.brass.metalness=.7;
+  materials.brass.roughness=.35;
+  materials.shade=contactMaterial(T);
+  materials.window.emissive.setHex(0xff9b40);
+  materials.window.emissiveIntensity=0;
+  houseWindows.push(materials.window);
+  const groups=settlements.concat(blocks).map((town,index)=>{
     const group=new T.Group(), batches={}, obj=new T.Object3D();
     group.position.set(town.x,town.h,town.z);
     scene.add(group);
-    function part(type,x,y,z,w,h,d,color,angle=0,roll=0){
-      obj.position.set(x,y,z);obj.scale.set(w,h,d);obj.rotation.set(0,angle,roll);obj.updateMatrix();
+    let placement=null;
+    function part(type,x,y,z,w,h,d,color,angle=0,roll=0,tilt=0){
+      obj.position.set(x,y,z);obj.scale.set(w,h,d);obj.rotation.set(tilt,angle,roll);obj.updateMatrix();
+      if(placement)obj.matrix.premultiply(placement);
       (batches[type]??=[]).push([obj.matrix.clone(),new T.Color(color)]);
     }
     function solid(x,z,rx,rz,h){
@@ -53,32 +93,31 @@ export function buildDistricts(T,scene,archTex,obstacles){
         part('stone',x,y,z,1,.26,1,stone);
       solid(x,z,.47,.47,h);
     }
-    function home(x,z,i){
-      const s=Math.sign(z),h=3.2+(i%3)*.32;
-      solid(x,z,3.4,3,h);
-      part('stone',x,.21,z,7,.54,6.3,stone);
-      part('plaster',x,h/2,z,6.8,h,6,[0xffefc4,0xe8b882,0xbcd5ce][i%3]);
-      part('roof',x,h+.99,z,8,2.1,7.7,i%2?0xb26541:0xe69c68);
-      part('wood',x,1.32,z-s*3.04,1.42,2.55,.15,0x603423);
-      for(const side of [-1,1]){
-        const u=x+side*2.2;
-        part('wood',u,1.87,z-s*3.04,1.24,1.22,.15,0x392318);
-        for(let k=-1;k<=1;k++)part('wood',u+k*.38,1.87,z-s*3.15,.08,1.28,.12,timber);
-        part('wood',x+side*2.85,1.32,z-s*5,.14,2.65,.14,timber);
-        solid(x+side*2.85,z-s*5,.09,.09,2.65);
+    function building(x,z,angle,scale,variant,fort=false){
+      placement=new T.Matrix4().makeRotationY(angle).scale(new T.Vector3(scale,scale,scale)).setPosition(x,0,z);
+      if(fort)watchtower(part);
+      else {
+        frontage(part,variant,town.id>=18 && town.id<=20);
+        const pos=new T.Vector3(-2.29,2.15,4.83).applyMatrix4(placement).add(group.position);
+        lamps.push({x:pos.x,y:pos.y,z:pos.z});
       }
-      const color=silk[i%5];
-      part('cloth',x,2.67,z-s*4,6.2,.12,2.55,color);
-      for(let n=-5;n<=5;n++)part('cloth',x+n*.55,2.51,z-s*5.24,.54,.26,.08,n%2?color:0xffd185);
-      if(i%2){
-        part('wood',x,.45,z-s*4.8,3.7,.9,.86,timber);
-        solid(x,z-s*4.8,1.85,.44,.93);
-        for(let k=-1;k<=1;k++){
-          part('column',x+k,.96,z-s*4.8,.85,.15,.85,0xcd9550);
-          part('fruit',x+k,1.06,z-s*4.8,.76,.35,.76,[0xeeb439,0x9c2815,0x758e32][k+1]);
-        }
-      }else part('jar',x+1.45,.52,z-s*3.85,.82,1.1,.82,0xd5804c);
+      placement=null;
     }
+    function home(x,z,i){
+      const s=Math.sign(z);
+      building(x,z,s>0?Math.PI:0,1,i);
+      solid(x,z,3.4,3,5.8);
+      for(const side of [-1,1])solid(x+side*2.85,z-s*5,.1,.1,2.85);
+      if(i%2)solid(x,z-s*4.8,1.85,.44,.93);
+    }
+    if(town.ring){
+      for(const {dx,dz,theta,i} of town.ring){
+        building(dx,dz,theta+Math.PI,town.fort?1:.72,town.id+i,town.fort);
+        obstacles.push({x:town.x+dx,z:town.z+dz,r:3.85,h:town.h+(town.fort?8.5:4.4)});
+      }
+    }else if(town.streets){
+      town.streets.forEach(([x,z],i)=>home(x-town.x,z,index+i));
+    }else{
     for(let j=0;j<3;j++){
       home(11+j*9,-14,index+j);
       home(-11-j*9,14,index+j+1);
@@ -184,13 +223,23 @@ export function buildDistricts(T,scene,archTex,obstacles){
         }
       }
     }
+    }
     for(const [key,items] of Object.entries(batches)){
       const mesh=new T.InstancedMesh(types[key],materials[key],items.length);
       items.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color)});
-      mesh.castShadow=mesh.receiveShadow=true;
+      mesh.castShadow=mesh.receiveShadow=key!=="shade";
+      if(key==="shade")mesh.renderOrder=2;
       group.add(mesh);
     }
     return group;
   });
-  return p=>groups.forEach(g=>{g.visible=!p.vault && Math.hypot(g.position.x-p.x,g.position.z-p.z)<260});
+  return (p,quality)=>groups.forEach(g=>{
+    const distance=Math.hypot(g.position.x-p.x,g.position.z-p.z);
+    g.visible=!p.vault && distance<260;
+    if(!g.visible)return;
+    for(const child of g.children){
+      const detail=[materials.fruit,materials.jar,materials.brass,materials.shade].includes(child.material);
+      child.visible=!detail || distance<95+quality*22;
+    }
+  });
 }
