@@ -275,7 +275,7 @@ const scanned = [],
 let tidal, skylight;
 let leafTex,
   archTex = {},
-  wheelTimer = null,
+  scrollAmount = 0, lastScroll = -Infinity, scrollLatch = 0,
   ambGain,
   natureTimer = null;
 async function landscape() {
@@ -1250,12 +1250,13 @@ function contact(obj, w, h) {
   sh.castShadow = false;
   shade.push([obj, sh]);
 }
+const EMPTY_HANDS = 8;
 let chart,
   view,
   cut,
   notice = "",
   until = 0,
-  weapon = 0,
+  weapon = EMPTY_HANDS,
   nextHit = 0;
 function terrainChart() {
   let c = document.createElement("canvas");
@@ -1806,7 +1807,10 @@ function atlas() {
   }
   c.onwheel = e => {
     e.preventDefault();
-    zoom(e.deltaY<0?1.22:1/1.22,(e.offsetX/c.clientWidth-.5)*c.width,(e.offsetY/c.clientHeight-.5)*850);
+    e.stopPropagation();
+    if(!e.deltaY)return;
+    const delta=e.deltaY*(e.deltaMode===1?32:e.deltaMode===2?800:1);
+    zoom(Math.pow(1.22,-clamp(delta/100,-1,1)),(e.offsetX/c.clientWidth-.5)*c.width,(e.offsetY/c.clientHeight-.5)*850);
   };
   c.onpointercancel = () => down = null;
   c.onpointerdown = (e) => {
@@ -3152,6 +3156,7 @@ const jobs = ["A sack of pepper", "The grove trial", "Raid at South Gate"],
     "Astrolabe",
     "Whistle",
     "Fireflies",
+    "Bare hands",
   ];
 function say(s) {
   notice = s;
@@ -3910,7 +3915,7 @@ function adventure(dt) {
     "   ·   " +
     weapons[weapon] +
     (!weapon ? "  × " + p.arrows : "") +
-    (blocking ? " · Guard · " : weapon<3 ? (time<nextHit ? " · Recovering · " : !weapon && !p.arrows ? " · R Craft arrows · " : " · F Attack · ") : " · F Use · ") +
+    (blocking ? " · Guard · " : weapon===EMPTY_HANDS ? " · " : weapon<3 ? (time<nextHit ? " · Recovering · " : !weapon && !p.arrows ? " · R Craft arrows · " : " · F Attack · ") : " · F Use · ") +
     rank() +
     " " +
     p.honor;
@@ -4240,7 +4245,7 @@ const keyRow=(key,label)=>'<span><kbd>'+key+'</kbd> '+label+'</span>';
 function controls(back) {
   const sections=[
     ["Explore",[["W A S D","Move"],["Shift","Sprint or gallop"],["C","Walk"],["Space","Jump or skip scene"],["Ctrl","Crouch"],["E","Talk, interact or mount"],["H","Call horse"],["E at home","Rest until dawn, noon, evening or night"],["W S / A D","Boat speed / turn"]]],
-    ["Bow & combat",[["1 2 3","Bow, talwar, spear"],["Right mouse","Hold to aim"],["Z","Toggle aim"],["Left mouse / F","Fire or attack"],["R","Refill arrows"],["X / B","Hold to block"],["G","Dodge"],["Q","Hold for equipment"]]],
+    ["Bow & combat",[["1 2 3","Bow, talwar, spear"],["0","Put weapon away"],["Scroll","Cycle weapons"],["Right mouse","Hold to aim"],["Z","Toggle aim"],["Left mouse / F","Fire or attack"],["R","Refill arrows"],["X / B","Hold to block"],["G","Dodge"],["Q","Hold for equipment"]]],
     ["Menus & camera",[["M","World map"],["J","Mission journal"],["Tab / I","Satchel"],["Mouse / ↑ ↓ ← →","Look and aim"],["V","Change camera"],["P","Photo mode"],["K","Controls"],["Esc","Pause or go back"]]],
   ];
   panel("Controls",'<div id="keyGuide">'+sections.map(([title,items])=>
@@ -4256,8 +4261,10 @@ function showKeys(ride,sail,swim){
   const actions=sail?[["W S","Speed"],["A D","Turn"],["E","Dock"]]:
     swim?[["WASD","Swim"],["Shift","Fast swim"]]:
     blocking?[["X / B","Guard"],["G","Dodge"]]:
+    weapon===EMPTY_HANDS?[["1","Bow"],["2","Talwar"],["3","Spear"],["Scroll","Switch"]]:
     weapon===0?[["1","Bow"],["RMB / Z",aiming?"Exit aim":"Aim"],["LMB / F","Fire"],["R","Refill"]]:
     [["1 2 3","Weapons"],["F",weapon<3?"Attack":"Use"],["X","Block"],["G","Dodge"]];
+  if(!sail && !swim && weapon!==EMPTY_HANDS) actions.push(["0","Put away"]);
   $("help").innerHTML='<div>'+actions.map(a=>keyRow(...a)).join("")+'</div><div>'+
     [[ride?"E":"Q",ride?"Dismount":"Gear"],["M","Map"],["J","Journal"],["Tab","Bag"],["K","Controls"],["Esc","Pause"]].map(a=>keyRow(...a)).join("")+'</div>';
 }
@@ -8147,7 +8154,11 @@ function start(resume, demo = false) {
   // Legacy saves used a custom pin for the campaign marker.
   if (pin?.name && p.story.activeMissionId && storyEngine?.MISSIONS.some(m =>
     m.id === p.story.activeMissionId && m.objectives.some(o => o.label === pin.name))) pin = null;
-  weapon = p.weapon || 0;
+  // Always enter the world unarmed, including older saves with a drawn bow.
+  weapon = EMPTY_HANDS;
+  lastScroll = -Infinity;
+  scrollLatch = 0;
+  scrollAmount = 0;
   cut = null;
   $("film").hidden = true;
   until = nextHit = 0;
@@ -9078,14 +9089,15 @@ const wStats = [
   ["RELIC", "TRACK", "Mark nearest hidden relic"],
   ["MOUNT", "CALL", "Whistle for your bay horse"],
   ["TRIAL", "90s", "Timed firefly trail chase"],
+  ["0", "UNARMED", "Move to a slot to equip"],
 ];
 function choose() {
   const ang = chosen * 45;
   const st = wStats[chosen];
   $("wheel").innerHTML =
-    '<div class="wedge" style="background:conic-gradient(from ' +
+    (chosen===EMPTY_HANDS ? "" : '<div class="wedge" style="background:conic-gradient(from ' +
     (ang - 22.5) +
-    'deg,rgba(242,190,82,0.28) 0deg,rgba(242,190,82,0.28) 45deg,transparent 45deg)"></div>' +
+    'deg,rgba(242,190,82,0.28) 0deg,rgba(242,190,82,0.28) 45deg,transparent 45deg)"></div>') +
     '<div class="wcenter"><strong>' +
     weapons[chosen] +
     "</strong><small>" +
@@ -9095,7 +9107,7 @@ function choose() {
     '</span><span class="wstat">' +
     st[1] +
     '</span></div><small style="opacity:.65;margin-top:.5em">Release Q or click to equip</small></div>' +
-    weapons
+    weapons.slice(0,EMPTY_HANDS)
       .map((w, i) => {
         const sub =
           i === 0
@@ -9129,6 +9141,7 @@ function choose() {
     .querySelectorAll("span[data-w]")
     .forEach((el) => {
       el.onpointerenter = () => {
+        if(chosen===+el.dataset.w)return;
         chosen = +el.dataset.w;
         choose();
       };
@@ -9158,6 +9171,7 @@ function callHorse() {
   say("Find an open space");
 }
 function useItem() {
+  if (weapon===EMPTY_HANDS) return say("1 Bow · 2 Talwar · 3 Spear");
   if (weapon < 3) {
     attack();
     return;
@@ -9292,6 +9306,7 @@ onmousedown = (e) => {
     lock();
     return;
   }
+  if (weapon===EMPTY_HANDS) {drag=true;lock();return;}
   if (e.button===0 && (document.pointerLockElement || aiming || weapon===0)) {
     if(!document.pointerLockElement) lock();
     mouseDown = true;
@@ -9331,21 +9346,27 @@ onpointermove = (e) => {
   }
 };
 onwheel = (e) => {
-  if (!active || storyEngine?.isPhotoMode() || cut) return;
-  if(!e.deltaY || wheel) return;
-  const next = weapon>=3 ? 0 : (weapon + Math.sign(e.deltaY) + 3) % 3;
-  chosen = next;
-  equip(next);
-  $("wheel").hidden = false;
-  choose();
-  clearTimeout(wheelTimer);
-  if (!keys.q)
-    wheelTimer = setTimeout(() => {
-      if (!keys.q) {
-        wheel = false;
-        $("wheel").hidden = true;
-      }
-    }, 1150);
+  if (!active || cut || storyEngine?.isPhotoMode() || storyEngine?.isOverlayOpen() ||
+      !$("veil").hidden || e.ctrlKey || e.metaKey || !e.deltaY || abs(e.deltaX||0)>abs(e.deltaY)) return;
+  // Trackpads send bursts of small pixel deltas, mice also report lines or pages.
+  const now=performance.now(), direction=Math.sign(e.deltaY);
+  if(now-lastScroll>135 || direction!==Math.sign(scrollAmount || scrollLatch)){
+    scrollAmount=scrollLatch=0;
+  }
+  lastScroll=now;
+  // Ignore inertial tails until the swipe ends. Full mouse notches stay responsive.
+  if(scrollLatch && !e.deltaMode && abs(e.deltaY)<80)return;
+  scrollAmount+=e.deltaY*(e.deltaMode===1?40:e.deltaMode===2?800:1);
+  if(abs(scrollAmount)<36)return;
+  scrollLatch=direction;
+  scrollAmount=0;
+  if(wheel){
+    chosen=chosen===EMPTY_HANDS ? (direction>0?0:7) : (chosen+direction+8)%8;
+    choose();
+    return;
+  }
+  // Keep the view clear. Only holding Q opens the radial menu.
+  equip(weapon>=3 ? (direction>0?0:2) : (weapon+direction+3)%3);
 };
 onkeydown = (e) => {
   let k = e.key.toLowerCase();
@@ -9396,7 +9417,7 @@ onkeydown = (e) => {
   if (k === "q") {
     setAim(false);
     mouseDown=false;
-    clearTimeout(wheelTimer);
+    scrollAmount=scrollLatch=0;
     wheel = true;
     chosen = weapon;
     dx = dy = 0;
@@ -9404,6 +9425,7 @@ onkeydown = (e) => {
     choose();
     return;
   }
+  if (k==="0") equip(EMPTY_HANDS);
   if ("123".includes(k) && k.length === 1) equip(+k - 1);
   if (
     k === " " &&
