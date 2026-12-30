@@ -30,13 +30,30 @@ const {pathToFileURL} = require("node:url");
     await run("document.querySelector('#loader').click()");
     assert(await run("!!document.querySelector('#cutVideo video')"));
     console.log("prologue",await run("document.querySelector('video').readyState"));
-    await run("document.querySelector('#cutVideo video').playbackRate=8");
+    if(process.argv.includes("--skip")){
+      await run("key(' ');tick(2)");
+      assert(await run("!document.querySelector('#cutVideo.on') && !hud.hidden"));
+      assert.match(await run("objective.textContent"),/Traveller/);
+      assert.deepEqual(errors,[]);
+      console.log("Space skipped prologue");
+      return;
+    }
+    await run(`(()=>{
+      const view=document.querySelector('#cutVideo'),video=view.querySelector('video');
+      video.addEventListener("ended",()=>window.endAt=performance.now());
+      new MutationObserver(()=>{if(!view.classList.contains("on"))window.hold=performance.now()-window.endAt}).observe(view,{attributes:true,attributeFilter:["class"]});
+      video.playbackRate=8;
+    })()`);
     await page.waitForFunction(()=>document.querySelector("#cutVideo video")?.ended,null,{timeout:20000,polling:100});
     await page.waitForTimeout(1000);
     assert.match(await run("document.querySelector('.cvSkip').textContent"),/Continue/);
     assert.match(await run("document.querySelector('.cvCap').innerText"),/Raghav/);
     await shot("prologue-end");
-    await run("key(' ');tick(2)");
+    await page.waitForFunction(()=>!document.querySelector("#cutVideo.on"),null,{timeout:4500,polling:50});
+    const hold=await run("window.hold");
+    console.log("Caption held (ms)",hold);
+    assert(hold>=2900 && hold<4200);
+    await run("tick(2)");
     assert.match(await run("kit.textContent"),/Bare hands/);
     await shot("unarmed");
     await run("window.scrollGear=(deltaY)=>window.dispatchEvent(new WheelEvent('wheel',{deltaY}));scrollGear(2);tick()");

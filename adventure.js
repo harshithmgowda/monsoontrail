@@ -690,11 +690,11 @@ const tiles = [],
     [63, -24, 98, -24],
     [98, -24, 116, -48],
     [-40,0,63,0],[63,0,71,0],[71,0,92,0],
-    [92,0,94,-2.65],[94,-2.65,103,-2.65],[103,-2.65,110,0],
+    [92,0,94.7,-2.65],[94.7,-2.65,104,-2.65],[104,-2.65,110,0],
     [98,-24,110,-24],[110,-24,110,0],[110,0,110,24],
     [110,-24,146,0],[110,24,146,0],[110,0,146,0],
     [76,24,110,24],
-    [-5, 0, -18, 41],
+    [-5,0,-5,15],[-5,15,-18,41],
     [-18, 41, 12, 63],
     [12, 63, 24, 48],
     [24, 48, 37, 48],
@@ -703,14 +703,14 @@ const tiles = [],
     [122, 31, 116, -48],
     [116, -48, 69, -63],
     [69, -63, 49, -35],
-    [49, -35, 59, 0],
+    [49,-35,61.5,-16],[61.5,-16,61.5,0],[61.5,0,63,0],
     [21, 0, 28, -13],
     [21, 0, 4, -29],
     [4, -29, -13, -61],
     [-13, -61, -29, -23],
-    [-29, -23, -23, 0],
-    [15, 0, 12, 63],
-    [81,48,76,24],[76,24,71,0],
+    [-29,-23,-24.5,-16],[-24.5,-16,-24.5,0],[-24.5,0,-23,0],
+    [15,0,20,16],[20,16,20,29],[20,29,12,63],
+    [81,48,76,24],[76,24,78.5,17],[78.5,17,78.5,0],[78.5,0,71,0],
   ];
 function road(x, z) {
   let d = 999;
@@ -1103,16 +1103,16 @@ function expand(f, block) {
     }
     if (j < 2 || j === 4) {
       let npc = person([0x863828, 0xc78832, 0, 0, 0x37594f][j]);
-      let nx = j === 4 ? x - 2 : x;
-      npc.position.set(nx, height(nx, z), z);
+      const nx = j === 4 ? x - 2 : x, nz = j < 2 ? z + 1.85 : z;
+      npc.position.set(nx, height(nx, nz), nz);
       actors.push(npc);
-      block(nx, z, 0.35, 2);
+      block(nx, nz, 0.35, 2);
     }
     for (let i = 0; i < 5; i++) {
       let X = x + 10 * cos(i * 1.25),
         Z = z + 10 * sin(i * 1.25),
         Y = height(X, Z);
-      if ((j === 4 && Z < -61) || road(X, Z) < 3) continue;
+      if ((j === 4 && Z < -61) || road(X, Z) < 4.4) continue;
       if (j === 2 || j === 3 || j === 5) {
         for (let k = 0; k < 5; k++)
           box(f, 0xb99368, X, Y + k * 1.28, Z, 5 - k * 0.63, 1.4, 5 - k * 0.63);
@@ -2991,7 +2991,7 @@ function weatherTick(h, swim, sail) {
     templeGate.open = T.MathUtils.damp(
       templeGate.open,
       wantOpen,
-      1.8,
+      p.mode==="horse" ? 4 : 1.8,
       frameStep,
     );
     templeGate.left.rotation.y = -templeGate.open * 1.42;
@@ -4025,7 +4025,7 @@ const regions = [
   places = [
     [
       -34,
-      0,
+      2.1,
       "Meera",
       "Harbour pilot",
       "Find the tide dial on the island. Read the voyage in order. The moon lifts the tide, the wave carries the boat, the star brings it home.",
@@ -4039,7 +4039,7 @@ const regions = [
     ],
     [
       21,
-      0,
+      2.85,
       "Kannan",
       "Forest keeper",
       "The sluice beside the falls remembers the path of rain. A cloud sheds a drop. The drop joins the river.",
@@ -4053,14 +4053,14 @@ const regions = [
     ],
     [
       68,
-      0,
+      2.85,
       "Revati",
       "Court astronomer",
       "Set the courtyard clock to a day in the city. Dawn opens the gate, noon erases the shadow, dusk lights the lamps.",
       "Where is the last page?",
       "Look inside the bronze clock. A navigator would know how to open it.",
       82,
-      0,
+      2.7,
       "Solar clock",
       ["Dawn", "Noon", "Dusk"],
       "The star register",
@@ -8391,6 +8391,11 @@ function npcRoute(a, target) {
   return [target];
 }
 
+// The shrine occupies the centre of the temple. Follow the paved dogleg
+// only while the rider is looking along the road and not manually steering.
+function templeLane(x) {
+  return -2.65*T.MathUtils.smoothstep(x,90.7,94.7)*(1-T.MathUtils.smoothstep(x,104,110));
+}
 function loop(now) {
   requestAnimationFrame(loop);
   let dt = min(0.067, (now - last) / 1000);
@@ -8623,9 +8628,15 @@ function loop(now) {
     } else if (a > 0) {
       // Follow camera heading smoothly when riding straight forward (W only)
       horseTurnVel *= max(0, 1 - dt * 10);
-      const targetAngle = PI - yaw;
+      let targetAngle = PI - yaw;
+      const east = Math.sign(sin(yaw));
+      const follow = p.x>80 && p.x<115 && abs(p.z)<3.35 && abs(cos(yaw))<.32;
+      if(follow){
+        const lane=templeLane(p.x+east*1.2);
+        targetAngle=atan2(east*1.2,clamp(lane-p.z,-1.6,1.6));
+      }
       const diff = atan2(sin(targetAngle - hero.rotation.y), cos(targetAngle - hero.rotation.y));
-      hero.rotation.y += diff * min(1, dt * 6.5);
+      hero.rotation.y += diff * (follow ? 1-Math.exp(-24*dt) : min(1,dt*6.5));
       horseBank += (clamp(-diff * 0.22, -0.11, 0.11) - horseBank) * min(1, dt * 8);
     } else {
       horseTurnVel *= max(0, 1 - dt * 10);
@@ -8653,7 +8664,9 @@ function loop(now) {
   }
   if(!ride && !sail && !swim && (aiming || time<attackUntil) && !cut) hero.rotation.y=PI-yaw;
   v = hypot(p.x - ox, p.z - oz);
-  if (ride && dt > 0 && v < abs(horseSpeed)*dt*.85)
+  // Keep momentum when brushing a wall. Repeatedly multiplying speed
+  // by the sliding fraction made shallow glancing contacts stall the rider.
+  if (ride && dt > 0 && v < abs(horseSpeed)*dt*.12)
     horseSpeed = Math.sign(horseSpeed)*v/dt;
   let y = floor(p.x, p.z),
     h = sail
@@ -8859,7 +8872,7 @@ function loop(now) {
   }
   $("hint").textContent = focus ? "E   ·   " + focus[0] : "";
   showKeys(ride,sail,swim);
-  if (ride) $("kit").textContent += " · " + Math.round(abs(horseSpeed)*3.6) + " km/h";
+  if (ride) $("kit").textContent += " · " + Math.round(v/max(.001,dt)*3.6) + " km/h";
   else if (swim||wading) $("kit").textContent += " · Stamina " + Math.ceil(stamina) + "%";
   weatherTick(h, swim, sail);
   let eyeY = swim ? max(1.05, h + 1.85) : h + (keys.control ? 0.99 : 1.42);

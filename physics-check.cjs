@@ -56,6 +56,24 @@ const {pathToFileURL} = require("node:url");
       await run("pauseTools.lastElementChild.click()");
       return pos;
     };
+    if(process.argv.includes("--roads")){
+      await enter(54,0,Math.PI/2,"horse");
+      await run("probe.noDraw()");
+      for(const [x,z,sign] of [[-31,0,1],[116,0,-1],[54,1,1],[116,-1,-1],[54,-1,1],[116,1,-1]]){
+        const result=await page.evaluate(({x,z,sign})=>{
+          probe.place(x,z,sign*Math.PI/2);
+          onkeydown({key:"w"});onkeydown({key:"shift"});
+          for(let i=0;i<230 && (sign>0?probe.p.x<115:probe.p.x>-30);i++)tick();
+          onkeyup({key:"w"});onkeyup({key:"shift"});
+          return [probe.p.x,probe.p.z,probe.speed];
+        },{x,z,sign});
+        console.log(x,z,result);
+        assert(sign>0?result[0]>=115:result[0]<=-30);
+        assert(await run("probe.p.mode==='horse'"));
+      }
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if(process.argv.includes("--bridges")){
       await enter(25,0,Math.PI/2,"horse");
       const results=await run(`(()=>{

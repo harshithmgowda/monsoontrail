@@ -101,7 +101,7 @@ export const MISSIONS = [
     collectible: "Letter from the Monsoon Road",
     cutscene: {
       video: "cutscenes/01_prologue_letter.mp4",
-      waitForReader: true,
+      endHoldMs: 3000,
       eyebrow: "PROLOGUE · WESTERN GHATS",
       line: "Years after Raghav vanished charting an ancient trade route, a quiet stranger rides into Veer’s village beneath gathering monsoon clouds.",
       cam: [-21, 5.2, 10.5, -29, 2.0, -1],
@@ -1202,7 +1202,9 @@ export function createStoryEngine(api) {
     `;
     document.head.appendChild(st);
   }
+  let endTimer;
   function closeCutVideo() {
+    clearTimeout(endTimer);
     const ov = document.getElementById("cutVideo");
     if (!ov) return;
     ov.classList.remove("on");
@@ -1240,19 +1242,22 @@ export function createStoryEngine(api) {
       vid.onended = () => {
         if (activeCutscene !== playing) return;
         clearTimeout(watchdog);
-        if (!playing.waitForReader) return skipCutscene();
-        // Leave the final frame and prologue text up until the player advances.
+        if (!playing.endHoldMs) return skipCutscene();
+        // Hold the last frame for reading. Space and the button still advance immediately.
+        endTimer=setTimeout(()=>{
+          if(activeCutscene===playing) skipCutscene();
+        },playing.endHoldMs);
         vid.onwaiting = null;
         skipBtn.textContent = "Continue (Space)";
       };
       const fallback3D = () => {
         if (activeCutscene !== playing) return;
         closeCutVideo();
-        activeCutscene = { ...cfg, isVideo: false, start: getTime(), dur: cfg.dur || 5.2, onDone };
+        activeCutscene = { ...cfg, isVideo: false, start: getTime(), dur: (cfg.dur || 5.2) + (cfg.endHoldMs || 0)/1000, onDone };
         const film = document.getElementById("film");
         if (film) {
           film.hidden = false;
-          film.innerHTML = `<small>${cfg.eyebrow || "THE MONSOON TRAIL"}</small><p>${cfg.line || ""}</p><small>Space · ${cfg.waitForReader ? "Continue" : "Skip cutscene"}</small>`;
+          film.innerHTML = `<small>${cfg.eyebrow || "THE MONSOON TRAIL"}</small><p>${cfg.line || ""}</p><small>Space · ${cfg.endHoldMs ? "Continue" : "Skip cutscene"}</small>`;
         }
         setCut?.(activeCutscene);
       };
@@ -1913,7 +1918,7 @@ export function createStoryEngine(api) {
   function directCamera() {
     if (!activeCutscene || activeCutscene.isVideo) return;
     const u = Math.min(1, (getTime() - activeCutscene.start) / activeCutscene.dur);
-    if (u >= 1 && !activeCutscene.waitForReader && (!activeCutscene.speaking || getTime()-activeCutscene.start>14)) return skipCutscene();
+    if (u >= 1 && (!activeCutscene.speaking || getTime()-activeCutscene.start>14)) return skipCutscene();
     const [cx,cy,cz,lx,ly,lz] = activeCutscene.cam;
     const camera = getCam();
     const eased = u*u*(3-2*u);
