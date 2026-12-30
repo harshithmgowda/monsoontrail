@@ -1,3 +1,4 @@
+import {settlements, eastRoads, buildDistricts} from "./systems/karnataka.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
@@ -522,7 +523,7 @@ function fieldwork() {
   waves.magFilter = T.LinearFilter;
   waves.generateMipmaps = true;
   waves.needsUpdate = true;
-  tidal = new Water(new T.PlaneGeometry(4600, 4600), {
+  tidal = new Water(new T.PlaneGeometry(5800, 4600), {
     textureWidth: 1024,
     textureHeight: 1024,
     waterNormals: waves,
@@ -1568,14 +1569,14 @@ function atlas() {
   function draw() {
     const w = clamp(Math.round(850*c.clientWidth / Math.max(1,c.clientHeight)), 320, 3300);
     if (c.width !== w) c.width = w;
-    x = w/k > 4000 ? 0 : clamp(x, -2000 + w/2/k, 2000 - w/2/k);
+    x = w/k >= 4800 ? 400 : clamp(x, -2000 + w/2/k, 2800 - w/2/k);
     z = k < .2125 ? 0 : clamp(z, -2000 + 425 / k, 2000 - 425 / k);
     a.setTransform(k, 0, 0, k, w/2 - x * k, 425 - z * k);
     // RDR2-inspired antique sepia-parchment map canvas
     a.fillStyle = "#244f55";
     a.fillRect(-16000, -16000, 32000, 32000);
     country ??= worldChart();
-    a.drawImage(country, -2000, -2000, 4000, 4000);
+    a.drawImage(country, -2000, -2000, 4800, 4000);
     a.drawImage(chart, -110, -85, 250, 170);
     // Reveal the explored cells with soft edges.
     a.save();
@@ -1583,7 +1584,7 @@ function atlas() {
     a.filter="blur(16px)";
     a.fillStyle = "rgba(23,28,16,0.17)";
     a.beginPath();
-    for (let i = -16; i < 16; i++)
+    for (let i = -16; i < 23; i++)
       for (let j = -16; j < 16; j++)
         if (!p.explored[i + "," + j] && abs((i+.5)*125-x) < w/(2*k)+125 && abs((j+.5)*125-z) < 425/k+125) a.rect((i*125-x)*k+w/2,(j*125-z)*k+425,125*k,125*k);
     a.fill();
@@ -1707,7 +1708,7 @@ function atlas() {
     if (pin) place(pin.name || "Waypoint",pin.x,pin.z,20,"#ffddd0","#702e21",31);
     const points = [];
     for(const loc of camps.slice(8)){
-      if (k<.72 && ![8,9,10,11,13,14,15,17,18,19,20,26,27,28,30].includes(loc.id)) continue;
+      if (k<.72 && loc.id<33 && ![8,9,10,11,13,14,15,17,18,19,20,26,27,28,30].includes(loc.id)) continue;
       points.push([loc,p.visited.includes(loc.id)?"◆":"◇","#184937"]);
     }
     if(k>1.65){
@@ -1722,6 +1723,7 @@ function atlas() {
     }
     for(const [loc] of points) {
       if (mission && hypot(loc.x-mission.x,loc.z-mission.z)*k<23) continue;
+      if (pin && pin.x===loc.x && pin.z===loc.z) continue;
       place(loc.name,loc.x,loc.z,k<1?17:19,"#291d0b","#fbeac5d9",24);
     }
     if(k<1){
@@ -1760,7 +1762,7 @@ function atlas() {
     a.fillStyle="#ffe4ac";a.font="17px Georgia";a.textAlign="left";a.fillText(units+" m",41,800);
     a.fillRect(41,810,units*k,2);
   }
-  const fitWorld = () => Math.min(c.width/4000,850/4000);
+  const fitWorld = () => Math.min(c.width/4800,850/4000);
   function zoom(m, dx=0,dy=0) {
     const before = k;
     k = clamp(k*m,fitWorld(),28);
@@ -1788,7 +1790,7 @@ function atlas() {
       let wx = clamp(
         x + ((e.offsetX / c.clientWidth - 0.5) * c.width) / k,
         -1998,
-        1998,
+        2798,
       );
       let wz = clamp(
         z + ((e.offsetY / c.clientHeight - 0.5) * 850) / k,
@@ -1814,7 +1816,7 @@ function atlas() {
       "World",
       () => {
         k = fitWorld();
-        x = z = 0;
+        x = 400; z = 0;
         draw();
       },
     ],
@@ -1844,6 +1846,7 @@ function atlas() {
         close();
       },
     ],
+    ["Villages", () => directory(atlas)],
     ["Return", close],
   ])
     button(s, f, "−+".includes(s) ? $("zoomKeys") : $("mapbar"));
@@ -2158,6 +2161,16 @@ function animals() {
     }
     wildlife.push({ o, kind, x, z, i, limbs, tail, wing, trunk });
   }
+  for(const t of settlements){
+    create("peacock",t.x+16,t.z-5,1);
+    create("monkey",t.x-20,t.z+5,2);
+    create("butterfly",t.x+7,t.z+4,3);
+  }
+  for(const [x,z] of [[405,14],[600,-14],[1600,-313],[1970,13],[2180,355],[2466,-160],[1510,244],[1689,-120]]){
+    create("elephant",x,z,0);
+    create("elephant",x+5,z+5,1);
+    create("peacock",x-7,z-4,2);
+  }
   for (let i = 0; i < 3; i++) {
     create("elephant", 8 + i * 6, 32, i);
     create("peacock", 67 + i * 5, -14, i);
@@ -2450,9 +2463,9 @@ function neighbors() {
   animals();
   spawnPredators();
   ruins();
-  for (let [name, color, x, z, goalX, goalZ, line] of [
+  for (let [name, color, x, z, goalX, goalZ, line, town] of [
     ...camps
-      .slice(21)
+      .slice(21,33)
       .map((a, i) => [
         ["Kuttan", "Sarasu", "Madhavan", "Chellan", "Bhim", "Padma", "Vikram", "Surya", "Devika", "Raghav", "Bala", "Nandini"][i],
         i % 2 ? 0x3f6152 : 0x8f4e28,
@@ -2559,6 +2572,10 @@ function neighbors() {
       -2,
       "I keep a second register of the stars for anyone who cannot enter the court.",
     ],
+    ...settlements.flatMap(a=>[
+      [a.first,[0xe88621,0x99432b,0x7b2943,0x934815,0x37594f,0x863828,0xe88621][a.id-33],a.x,a.z-2.6,a.x+14,a.z-6,a.tale,a],
+      [a.second,[0x22666a,0x37594f,0x717429,0x863828,0x794028,0x22666a,0x965e27][a.id-33],a.x-13,a.z+6,a.x+12,a.z+5,a.news,a],
+    ]),
   ]) {
     let o = person(color);
     residents.push({
@@ -2568,14 +2585,41 @@ function neighbors() {
       z,
       home: { x, z },
       work: { x: goalX, z: goalZ },
-      line,
+      line, town,
       state: "Market",
       wait: 0,
     });
     o.position.set(x, height(x, z), z);
   }
 }
+function markTown({x,z,name}) {
+  pin={x,z,name};
+  lastRoute="";
+  save();
+  close();
+  say("Route marked · "+name);
+}
+function directory(back) {
+  panel("Village roads","<p>Choose a route to follow. Reach the village centre to unlock caravan travel.</p>",null);
+  for(const t of settlements) button(t.name+" · "+t.trade+" · "+Math.round(dist(p,t))+" m",()=>markTown(t));
+  button("Back",back);
+}
 function greet(a) {
+  if(a.town){
+    const t=a.town;
+    const speak=(question,answer)=>{
+      panel(a.name+" · "+t.name,"<p>Veer — "+question+"</p><p>"+answer+"</p>",null);
+      portrait(a.o);
+      button("What do you do here?",()=>speak("Tell me about "+t.trade.toLowerCase()+".",a.line));
+      button("Any news?",()=>speak("What have you heard?",(a.name===t.first?t.second:t.first)+" told me this — “"+(a.name===t.first?t.news:t.tale)+"”"));
+      button("Show me the roads",()=>directory(()=>greet(a)));
+      button("Farewell",close);
+    };
+    speak("May I stop for a moment?",p.bonds[a.name]?"Back again, Veer? Sit awhile.":"Welcome to "+t.name+". My name is "+a.name+".");
+    p.bonds[a.name]=1;
+    save();
+    return;
+  }
   let n = a.name,
     trust = p.bonds[n] || 0,
     cost =
@@ -2655,7 +2699,9 @@ function greet(a) {
     });
   button("Leave", close);
 }
+let updateDistricts;
 function community(dt) {
+  updateDistricts(p);
   $("standing").hidden = time > honorUntil;
   for (let a of residents) {
     let d = dist(a, p),
@@ -2689,14 +2735,13 @@ function community(dt) {
       target = rest || a.returning ? a.home : a.work;
     let gap = dist(a, target),
       moving = false;
-    if (d < 2.1) {
+    if (d < 3) {
       a.state = "Talking";
       o.rotation.y = atan2(p.x - a.x, p.z - a.z);
       // Never hijack E from horses, boats, Story targets, or when player isn't facing the villager!
       const toX = (a.x - p.x) / max(0.01, d), toZ = (a.z - p.z) / max(0.01, d);
-      const facing = toX * -sin(yaw) + toZ * -cos(yaw);
-      const inStoryTarget = !!storyEngine?.getActiveHudMission?.()?.obj && (p.story?.activeMissionId && !p.vault);
-      if (!focus && p.mode === "foot" && !blocking && facing > 0.45 && !(inStoryTarget && d > 1.5))
+      const facing = toX * sin(yaw) + toZ * -cos(yaw);
+      if (!focus && p.mode === "foot" && !blocking && facing > 0.45)
         focus = ["Speak to " + a.name, () => greet(a)];
     } else if (gap < 0.32 || a.wait > time) {
       a.state = rest
@@ -4672,7 +4717,7 @@ async function loadPeople() {
     landscape().then(() => setLoad(74, "Loaded PBR textures, sky HDR & foliage…")),
     loadFauna().then(() => setLoad(86, "Loaded animated Marwari horse, tiger & lion…")),
   ]);
-  setLoad(93, "Constructing 33-settlement world & audio…");
+  setLoad(93, "Preparing villages, roads and audio…");
   start(false, true);
   menu();
   setLoad(100, "Ready!");
@@ -4920,13 +4965,6 @@ function person(color) {
       [0.032, -0.236, 0.172],
       [0.14, -0.325, 0.11],
     ]);
-  }
-  if (player) {
-    // Clean forehead without bulky floating headband cylinder; subtle golden tilak crest above brows!
-    let band = anchor(head, 1.725);
-    const tilak = new T.Mesh(new T.BoxGeometry(0.01, 0.026, 0.006), goldTrim);
-    tilak.position.set(0, -0.025, 0.091);
-    band.add(tilak);
   }
   // GPU vertex-shader fluttering crimson-gold royal cape (matches loading_art.jpg & loading_art_2.jpg!)
   const uCape = { value: new T.Vector3(0, 0, 0) };
@@ -5486,7 +5524,7 @@ const camps = [
   [-610, 430, "Conch haven"],
   [-1310, -340, "Pearl island"],
   [-1450, 1240, "Beacon isle"],
-].map(([x, z, name], id) => ({ x, z, name, id })).concat(extraCamps);
+].map(([x, z, name], id) => ({ x, z, name, id })).concat(extraCamps, settlements);
 const seaLanes = [
   [-40, 0, -610, 430],
   [-610, 430, -1450, 1240],
@@ -5508,7 +5546,8 @@ const lanes = [
   [920, -420, 1500, -1230],
   [1500, -1230, 1270, 170],
   [920, -420, 1270, 170],
-  [1270, 170, 1800, 900],
+  [1540, 480, 1540, 570],
+  [1540, 570, 1800, 900],
   [1800, 900, 910, 740],
   [910, 740, 460, 1340],
   [460, 1340, 220, 450],
@@ -5516,7 +5555,8 @@ const lanes = [
   [220, 450, 310, -220],
   [12, 63, 220, 450],
   [116, -48, 122, 31],
-  ...extraLanes,
+  ...extraLanes.filter(([a,b,c,d])=>!(a===360 && b===0 && c===680 && d===0)),
+  ...eastRoads,
   ...seaLanes,
 ];
 function trailDist(x, z) {
@@ -5560,9 +5600,15 @@ for (let a of camps.slice(8)) {
   if (a.id === 23) a.h = 4.2;
   else if (a.id === 21) a.h = max(wild(a.x, a.z), 2.8);
   else if (a.id === 24) a.h = max(min(wild(a.x, a.z), 6.2), 4.0);
-  else if (a.id >= 25 && a.id <= 28) a.h = 5.2;
+  else if (a.id === 39 || (a.id >= 25 && a.id <= 28)) a.h = 5.2;
+  else if (a.id >= 33) a.h = plateau(a.x,a.z);
   else a.h = max(wild(a.x, a.z), a.id === 8 ? 23 : 4);
 }
+function plateau(x,z) {
+  return 17 + 5*sin(x*.009 + 1.2*cos(z*.017)) + 4*cos(z*.013 - sin(x*.021))
+    + 2*sin(x*.032 + z*.024) + 1.4*cos(x*.05 - z*.033);
+}
+const outerCamps = camps.slice(8);
 function height(x, z) {
   let edge = max(abs(x) - 144, abs(z) - 96);
   if (edge <= 0) return heart(x, z);
@@ -5574,8 +5620,13 @@ function height(x, z) {
     h = T.MathUtils.lerp(h, hwY, hwBlend * hwBlend * (3 - 2 * hwBlend));
   }
   if (edge < 80) h = T.MathUtils.lerp(heart(x, z), h, edge / 80);
-  for (let a of camps.slice(8)) {
-    const rMax = a.id === 21 ? 22 : a.id === 23 ? 32 : 50;
+  // Blend rolling farmland into the eastern foothills, keeping grades rideable.
+  if(x>1170 && abs(z)<1260){
+    const mix = clamp((x-1170)/230,0,1)*clamp((1260-abs(z))/450,0,1);
+    h = T.MathUtils.lerp(h,plateau(x,z),mix*mix*(3-2*mix));
+  }
+  for (let a of outerCamps) {
+    const rMax = a.id>=33 ? 76 : a.id === 21 ? 22 : a.id === 23 ? 32 : 50;
     const rSpan = a.id === 21 ? 10 : a.id === 23 ? 14 : 23;
     if (abs(x - a.x) > rMax || abs(z - a.z) > rMax) continue;
     h = T.MathUtils.lerp(
@@ -5613,7 +5664,7 @@ function regionTile(i, j) {
     pos.setY(k, h);
     uv.setXY(k, X / 288, -Z / 196);
     c.push(
-      h > 0.3 ? clamp((8.2 - trailDist(X, Z)) * 0.42, 0, 1) : 0,
+      h > 0.3 ? clamp((8.2 + 0.8*sin(X*.29+Z*.41) - trailDist(X, Z)) * 0.42, 0, 1) : 0,
       0.75 + rand() * 0.29,
       clamp(1 - h * 0.44, 0, 1),
     );
@@ -5633,7 +5684,7 @@ function regionTile(i, j) {
   }
   let near = camps
     .slice(8)
-    .filter((a) => abs(a.x - x) < 82 && abs(a.z - z) < 82);
+    .filter((a) => abs(a.x - x) < 94 && abs(a.z - z) < 94);
   for (let k = 0; k < 365; k++) {
     let X = x + rand() * 96 - 48,
       Z = z + rand() * 96 - 48,
@@ -5641,7 +5692,7 @@ function regionTile(i, j) {
     if (
       Y < 1 ||
       trailDist(X, Z) < 7.5 ||
-      near.some((a) => hypot(a.x - X, a.z - Z) < (a.id >= 21 ? 30 : 25))
+      near.some((a) => hypot(a.x - X, a.z - Z) < (a.id>=33 ? 44 : a.id >= 21 ? 30 : 25))
     )
       continue;
     let dense = 0.5 + 0.33 * sin(X * 0.023) + 0.32 * cos(Z * 0.039);
@@ -5785,15 +5836,15 @@ function stream() {
 }
 let country;
 function worldChart() {
-  // Fast ImageData 1000×1000 RDR2 antique parchment topographic atlas (4 m/px)
+  // Fast ImageData 1200×1000 RDR2 antique parchment topographic atlas (4 m/px)
   let c = document.createElement("canvas");
-  c.width = c.height = 1000;
+  c.width = 1200; c.height = 1000;
   let a = c.getContext("2d");
-  const img = a.createImageData(1000, 1000);
+  const img = a.createImageData(c.width, 1000);
   const d = img.data;
   for (let j = 0; j < 1000; j++) {
     const z = j * 4 - 2000;
-    for (let i = 0; i < 1000; i++) {
+    for (let i = 0; i < c.width; i++) {
       const x = i * 4 - 2000;
       const h = height(x, z);
       // Softly clamped hillshade avoids harsh diagonal ridge banding
@@ -5831,7 +5882,7 @@ function worldChart() {
           r *= 0.82; g *= 0.78; b *= 0.72;
         }
       }
-      const idx = (j * 1000 + i) * 4;
+      const idx = (j * c.width + i) * 4;
       d[idx] = r; d[idx + 1] = g; d[idx + 2] = b; d[idx + 3] = 255;
     }
   }
@@ -5850,9 +5901,9 @@ function worldChart() {
   }
   // Subtle latitude / longitude cartographic graticule
   a.strokeStyle = "rgba(56,38,20,0.08)";
-  for (let g = 100; g < 1000; g += 100) {
+  for (let g = 100; g < c.width; g += 100) {
     a.beginPath(); a.moveTo(g, 0); a.lineTo(g, 1000); a.stroke();
-    a.beginPath(); a.moveTo(0, g); a.lineTo(1000, g); a.stroke();
+    a.beginPath(); a.moveTo(0, g); a.lineTo(c.width, g); a.stroke();
   }
   a.restore();
   return c;
@@ -5898,7 +5949,7 @@ function world() {
   mesh(scene, geo, groundMat(), 0, 0, 0).castShadow = false;
   water = mesh(
     scene,
-    new T.PlaneGeometry(4600, 4600).rotateX(-PI / 2),
+    new T.PlaneGeometry(5800, 4600).rotateX(-PI / 2),
     new T.ShaderMaterial({
       uniforms: {
         skyTex: { value: horizon },
@@ -7238,8 +7289,8 @@ function world() {
       [0.06, 0.08, -0.18],
     ],
   );
-  let quiver = group(hero.body, -0.082, 0.36, -0.239);
-  quiver.rotation.z = 0.33;
+  let quiver = group(hero.body, -0.14, 0.26, -0.24);
+  quiver.rotation.z = 0.46;
   pole(quiver, brown, 0, 0, 0, 0.122, 0.52, 0.122);
   for (let h of [-0.24, -0.21, 0.22, 0.26])
     pole(quiver, gold, 0, h, 0, 0.127, 0.016, 0.127);
@@ -7252,6 +7303,7 @@ function world() {
   boat = ship();
   horse = mount();
   equipment();
+  updateDistricts = buildDistricts(T,scene,archTex,obstacles);
   neighbors();
   // Round brass-rimmed Indian shield (dhal) for active block (hold X / B)
   shieldMesh = group(hero.body, -0.38, 0.22, 0.22);
@@ -8225,7 +8277,7 @@ function loop(now) {
     let y = floor(x, z);
     return (
       !(ride && abs(x - 37) < 6.45 && abs(abs(z - 48) - 2.44) < 0.32) &&
-      abs(x) < 1999 &&
+      x > -1999 && x < 2799 &&
       abs(z) < 1999 &&
       (!sail || y < -0.22) &&
       (!ride || y >= -0.3) &&
@@ -8595,7 +8647,7 @@ function loop(now) {
         ? findTarget([44, 3.1, 4.5][weapon])
         : null;
     const showRet =
-      !cut && !wheel && active && (weapon < 3 || aiming) && p.mode !== "boat";
+      !cut && !wheel && active && (aiming || mouseDown || hitFlash > 0) && p.mode !== "boat";
     ret.className = !showRet
       ? "off"
       : (aiming ? "ads " : "") +
