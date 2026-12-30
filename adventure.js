@@ -1057,6 +1057,24 @@ function bridgeY(x) {
     clamp((x - 30.5) / 13, 0, 1),
   );
 }
+// Static buildings and streamed trees share an 8 m broad phase. Pad each
+// cell by the normal query radius so a camera sweep needs one lookup.
+const collisionCells=new Map();
+let indexedCount=-1;
+function indexColliders(){
+  collisionCells.clear();
+  for(const list of [obstacles,roadsides])for(const o of list){
+    const w=(o.rx||o.r)+2, d=(o.rz||o.r)+2;
+    for(let i=Math.floor((o.x-w)/8);i<=Math.floor((o.x+w)/8);i++)
+      for(let j=Math.floor((o.z-d)/8);j<=Math.floor((o.z+d)/8);j++){
+        const key=i*8192+j;
+        let cell=collisionCells.get(key);
+        if(!cell)collisionCells.set(key,cell=[]);
+        cell.push(o);
+      }
+  }
+  indexedCount=obstacles.length;
+}
 function blocked(x, z, r, y = -100) {
   if (p?.vault && abs(x - 310) < 14 && abs(z + 220) < 14)
     return (
@@ -1064,6 +1082,16 @@ function blocked(x, z, r, y = -100) {
       abs(z + 220) > 7.47 ||
       (abs(abs(x - 310) - 4) < 0.85 && abs(abs(z + 220) - 4) < 0.85)
     );
+  if(indexedCount===obstacles.length && r<=2){
+    const cell=collisionCells.get(Math.floor(x/8)*8192+Math.floor(z/8));
+    if(!cell)return false;
+    for(const o of cell){
+      if(!(o.h>y))continue;
+      const dx=o.x-x,dz=o.z-z;
+      if(o.rx ? abs(dx)<o.rx+r && abs(dz)<o.rz+r : dx*dx+dz*dz<(o.r+r)**2)return true;
+    }
+    return false;
+  }
   return (
     roadsides.some(
       (o) => o.h > y && (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + r) ** 2,
@@ -2469,9 +2497,9 @@ function secretTick() {
   if (p.vault) {
     rain.visible = false;
     vaultLight.intensity = 41 + sin(time * 3);
-    $("objective").innerHTML =
+    updateMarkup("objective",
       "<small>Ivory Fort · The cipher vault</small>" +
-      (p.cipher ? "Return to the south stair" : "Read the northern dial");
+      (p.cipher ? "Return to the south stair" : "Read the northern dial"));
     if (p.z < c.z - 2.5)
       focus = [
         "Read the inscription",
@@ -3724,9 +3752,10 @@ function discardArrow(s){
 }
 function adventure(dt) {
   for (let [o, s] of shade) {
+    if(!o.visible){s.visible=false;continue;}
     let { x, z } = o.position;
     s.position.set(x, floor(x, z) + 0.042, z);
-    s.visible = o.visible && s.position.y > 0;
+    s.visible = s.position.y > 0;
     s.rotation.z = Math.atan((floor(x + 0.3, z) - floor(x - 0.3, z)) / 0.6);
     s.rotation.x = -Math.atan((floor(x, z + 0.3) - floor(x, z - 0.3)) / 0.6);
   }
@@ -5319,6 +5348,11 @@ function person(color) {
       }
     }
   };
+  // Invisible rigs do not need a full skeleton traversal each render.
+  const updateRig=root.updateMatrixWorld;
+  root.updateMatrixWorld=function(force){
+    if(this.visible)updateRig.call(this,force);
+  };
   root.pose = (u, s, ride) => {
     if (footSaved.length) {
       footSaved.forEach(([b, q]) => b.quaternion.copy(q));
@@ -6105,6 +6139,35 @@ function regionTile(i, j) {
     }
   chunks.set(key, { root, geo, rocks, x, z });
 }
+// Prepare one upcoming tile per frame near a border, keeping it out of
+// the scene and collision list until the original sector boundary.
+const spareTiles=new Map();
+function retireTile(id,c){
+  scene.remove(c.root);
+  chunks.delete(id);
+  spareTiles.set(id,c);
+  if(spareTiles.size<=12)return;
+  const oldest=spareTiles.keys().next().value,old=spareTiles.get(oldest);
+  spareTiles.delete(oldest);
+  old.geo.dispose();
+  old.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
+}
+function prepareBorder(u,v){
+  const dx=p.x-(u*96-48),dz=p.z-(v*96+48);
+  if(abs(dx)<25 && abs(dz)<25)return;
+  for(const axis of [0,1]){
+    if(abs(axis?dz:dx)<25)continue;
+    for(let n=-2;n<=2;n++){
+      const i=u+(axis?n:3*Math.sign(dx)),j=v+(axis?3*Math.sign(dz):n);
+      if(i>=-1 && i<=1 && j>=-1 && j<=0)continue;
+      const id=i+","+j;
+      if(spareTiles.has(id))continue;
+      regionTile(i,j);
+      retireTile(id,chunks.get(id));
+      return;
+    }
+  }
+}
 function stream() {
   for(const {root,x,z} of chunks.values()){
     const grass=root.userData.grass;
@@ -6115,7 +6178,11 @@ function stream() {
   let u = Math.floor(p.x / 96) + 1,
     v = Math.floor(p.z / 96),
     key = u + "," + v;
-  if (key === sector) return;
+  if (key === sector) {
+    if(indexedCount!==obstacles.length)indexColliders();
+    prepareBorder(u,v);
+    return;
+  }
   sector = key;
   let needed = new Set();
   for (let i = u - 2; i <= u + 2; i++)
@@ -6123,7 +6190,12 @@ function stream() {
       if (i >= -1 && i <= 1 && j >= -1 && j <= 0) continue;
       let id = i + "," + j;
       needed.add(id);
-      if (!chunks.has(id)) regionTile(i, j);
+      const cached=spareTiles.get(id);
+      if(cached){
+        spareTiles.delete(id);
+        chunks.set(id,cached);
+        scene.add(cached.root);
+      }else if (!chunks.has(id)) regionTile(i, j);
     }
   roadsides.length = 0;
   for (let [id, c] of chunks) {
@@ -6131,13 +6203,9 @@ function stream() {
       roadsides.push(...c.rocks);
       continue;
     }
-    scene.remove(c.root);
-    c.geo.dispose();
-    c.root.traverse((o) => {
-      if (o.isInstancedMesh) o.dispose();
-    });
-    chunks.delete(id);
+    retireTile(id,c);
   }
+  indexColliders();
 }
 let country;
 function worldChart() {
@@ -7453,24 +7521,43 @@ function world() {
   stoneTex.repeat.set(2, 2);
 
   Object.values(batches).forEach(({ mat, parts }) => {
-    const geom = mergeGeometries(parts);
-    // Project surfaces at a consistent world scale, including stone insets.
-    const pos = geom.attributes.position,
-      nor = geom.attributes.normal,
-      uv = geom.attributes.uv;
-    if (pos && nor && uv) {
-      for (let i = 0; i < pos.count; i++) {
-        let px = pos.getX(i),
-          py = pos.getY(i),
-          pz = pos.getZ(i);
-        let nx = abs(nor.getX(i)),
-          ny = abs(nor.getY(i)),
-          nz = abs(nor.getZ(i));
-        if (ny > nx && ny > nz) uv.setXY(i, px * 0.19, pz * 0.19);
-        else if (nx > nz) uv.setXY(i, pz * 0.28, py * 0.28);
-        else uv.setXY(i, px * 0.28, py * 0.28);
+    // Keep small batches together. Split heavy, opaque batches spatially so
+    // the camera and shadow frusta can reject whole streets behind them.
+    const groups=new Map();
+    if(!mat.transparent && parts.length>6 &&
+        parts.reduce((n,g)=>n+g.attributes.position.count,0)>24000){
+      for(const part of parts){
+        part.computeBoundingBox();
+        const {min:lo,max:hi}=part.boundingBox;
+        const key=Math.floor((lo.x+hi.x)/72)*1024+Math.floor((lo.z+hi.z+36)/72);
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(part);
       }
-      uv.needsUpdate = true;
+    }else groups.set(0,parts);
+    function bake(groupParts){
+      const geom = mergeGeometries(groupParts);
+      // Project surfaces at a consistent world scale, including stone insets.
+      const pos = geom.attributes.position,
+        nor = geom.attributes.normal,
+        uv = geom.attributes.uv;
+      if (pos && nor && uv) {
+        for (let i = 0; i < pos.count; i++) {
+          let px = pos.getX(i),
+            py = pos.getY(i),
+            pz = pos.getZ(i);
+          let nx = abs(nor.getX(i)),
+            ny = abs(nor.getY(i)),
+            nz = abs(nor.getZ(i));
+          if (ny > nx && ny > nz) uv.setXY(i, px * 0.19, pz * 0.19);
+          else if (nx > nz) uv.setXY(i, pz * 0.28, py * 0.28);
+          else uv.setXY(i, px * 0.28, py * 0.28);
+        }
+        uv.needsUpdate = true;
+      }
+      geom.computeBoundingSphere();
+      const batch=mesh(scene,geom,mat,0,0,0);
+      batch.updateMatrix();
+      batch.matrixAutoUpdate=false;
     }
     if (
       mat === mats[0x914331] ||
@@ -7553,7 +7640,7 @@ function world() {
       }
     }
     mat.needsUpdate = true;
-    mesh(scene, geom, mat, 0, 0, 0);
+    for(const groupParts of groups.values())bake(groupParts);
   });
   hero = person(0x187079);
   // Iconic flowing crimson-gold royal cape matching loading_art.jpg & loading_art_2.jpg!
@@ -8396,6 +8483,13 @@ function npcRoute(a, target) {
 function templeLane(x) {
   return -2.65*T.MathUtils.smoothstep(x,90.7,94.7)*(1-T.MathUtils.smoothstep(x,104,110));
 }
+function updateMarkup(id,html){
+  const node=$(id);
+  if(node.lastMarkup!==html){
+    node.innerHTML=html;
+    node.lastMarkup=html;
+  }
+}
 function loop(now) {
   requestAnimationFrame(loop);
   let dt = min(0.067, (now - last) / 1000);
@@ -8852,7 +8946,7 @@ function loop(now) {
   let goal = p.vault ? { x: 310, z: p.cipher ? -214 : -225 } : pin || goalNow(),
     delta = goal ? atan2(goal.x - p.x, p.z - goal.z) - yaw : 0;
   updateRadar(goal, dt, moving, fast);
-  $("nav").innerHTML =
+  const compassHTML =
     ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][
       ((Math.round((yaw * 4) / PI) % 8) + 8) % 8
     ] +
@@ -8863,12 +8957,14 @@ function loop(now) {
         Math.round(dist(goal, p)) +
         " m</div>"
       : "");
+  updateMarkup("nav",compassHTML);
   if (!p.vault) {
     const sm = storyEngine?.getActiveHudMission();
     const unread = p.story?.journalUnread ? " · 📜" : "";
-    $("objective").innerHTML = sm
+    const missionHTML = sm
       ? "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + (sm.total ? " · " + sm.step + "/" + sm.total : "") + unread + "</small>" + sm.title + "<div style='font:12px Georgia;color:#e8d8b6;margin-top:2px'>" + sm.obj + "</div>" + (sm.optional ? "<div class='optHud'>◇ Optional · " + sm.optional + "</div>" : "")
       : "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + unread + "</small>" + (pin ? "Custom marker" : objective());
+    updateMarkup("objective",missionHTML);
   }
   $("hint").textContent = focus ? "E   ·   " + focus[0] : "";
   showKeys(ride,sail,swim);

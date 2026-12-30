@@ -25,13 +25,14 @@ const {pathToFileURL} = require("node:url");
     const run=(s)=>page.evaluate(s);
     const shot=async s=>{await page.waitForTimeout(820);await page.screenshot({path:"review-"+s+".jpg",quality:92})};
     // Instrument a separate in-memory build. No debug hooks in the preview.
-    const code=require("fs").readFileSync("adventure.js","utf8")+`
+    const code=(process.argv.includes("--baseline") ? require("node:child_process").execFileSync("git",["show","1fc91cd:adventure.js"],{encoding:"utf8",maxBuffer:4000000}) : fs.readFileSync("adventure.js","utf8"))+`
       window.probe={get p(){return p},get time(){return time},get speed(){return horseSpeed},
         homeZ,herds,predators,settlements,clockText,blocked, floor,get sky(){return [night,weather]},
         place(x,z,angle=0){p.x=x;p.z=z;yaw=angle;hero.rotation.y=Math.PI-angle;horseSpeed=0;},
         cat(c){resetCat(c);c.x=p.x;c.z=p.z-2;c.o.rotation.y=0;},
         step(n){while(n--){time+=.03;predatorsTick(.03)}},
         show(o){return [o.position.x,o.position.y,o.position.z,o.visible]},
+        counters(){const {calls,triangles}=renderer.info.render;return {calls,triangles}},
         noDraw(){renderer.render=()=>{}}
       };`;
     const bundle=require("esbuild").buildSync({stdin:{contents:code,resolveDir:process.cwd()},bundle:true,write:false,minify:true,loader:{".webp":"dataurl",".pack":"binary",".hdr":"binary",".jpg":"dataurl"}});
@@ -56,6 +57,37 @@ const {pathToFileURL} = require("node:url");
       await run("pauseTools.lastElementChild.click()");
       return pos;
     };
+    if(process.argv.includes("--graphics")){
+      await enter(75,0,Math.PI/2,"horse");
+      for(const x of [75,-23,144]){
+        console.log(x,await page.evaluate(x=>{
+          probe.place(x,0,Math.PI/2);tick(3);return probe.counters();
+        },x));
+        await shot("render-"+x+(process.argv.includes("--baseline")?"-before":""));
+      }
+      assert.deepEqual(errors,[]);
+      return;
+    }
+    if(process.argv.includes("--bench")){
+      await enter(-30,0,Math.PI/2,"horse");
+      console.log(await run(`(()=>{
+        probe.noDraw();
+        onkeydown({key:"w"});onkeydown({key:"shift"});
+        const runs=[];
+        for(let i=0;i<4;i++){
+          probe.place(-30,0,Math.PI/2);
+          const ms=[];
+          for(let j=0;j<210;j++){
+            const t=performance.now();tick();ms.push(performance.now()-t);
+          }
+          ms.sort((a,b)=>a-b);
+          runs.push([Math.round(probe.p.x),Math.round(ms.reduce((a,b)=>a+b)),ms[105],ms[199],ms[209]]);
+        }
+        return runs;
+      })()`));
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if(process.argv.includes("--roads")){
       await enter(54,0,Math.PI/2,"horse");
       await run("probe.noDraw()");
