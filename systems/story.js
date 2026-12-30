@@ -863,6 +863,7 @@ export function createStoryEngine(api) {
     return ov;
   }
   function closeStoryOverlay() {
+    api.voices?.stop();
     const ov = document.getElementById("storyUI");
     if (ov) { ov.hidden = true; ov.innerHTML = ""; ov.style.backgroundImage = ""; }
     if (typingTimer) { clearInterval(typingTimer); typingTimer = null; }
@@ -973,6 +974,12 @@ export function createStoryEngine(api) {
       return;
     }
     activeCutscene = { ...cfg, start: getTime(), dur: cfg.dur || 5.2, onDone };
+    if(cfg.speaker){
+      const scene=activeCutscene;
+      scene.speaking=true;
+      if(api.voices)api.voices.play([[cfg.speaker,cfg.line]],null,()=>{scene.speaking=false});
+      else scene.speaking=false;
+    }
     const film = document.getElementById("film");
     if (film) {
       film.hidden = false;
@@ -982,6 +989,7 @@ export function createStoryEngine(api) {
   }
   function skipCutscene() {
     if (!activeCutscene) return;
+    api.voices?.stop();
     const cb = activeCutscene.onDone;
     for (const b of beacons) b.diam.visible = b.ring.visible = true;
     api.clearInput();
@@ -1013,7 +1021,8 @@ export function createStoryEngine(api) {
       if (typingTimer) { clearInterval(typingTimer); typingTimer = null; }
       const atChoices = activeDialogue.idx >= dlg.lines.length;
       const line = atChoices ? dlg.lines[dlg.lines.length - 1] : dlg.lines[activeDialogue.idx];
-      api.setTalking(line.speaker !== "Veer" && !atChoices);
+      api.voices?.stop();
+      api.setTalking(false);
       const honorTag = p.honor >= 25 ? "Respected Traveller" : p.honor <= -15 ? "Wary Reputation" : "Neutral Standing";
       ov.innerHTML = `
         <div class="dlgBox">
@@ -1021,6 +1030,7 @@ export function createStoryEngine(api) {
             <div class="dlgEmblem">${dlg.npc[0]}</div>
             <div><strong>${dlg.npc}</strong><small>${dlg.role} · ${honorTag}</small></div>
             <div class="dlgActions">
+              <button class="dlgMini" id="dlgReplayBtn">Replay</button>
               <button class="dlgMini" id="dlgHistBtn">History</button>
               <button class="dlgMini" id="dlgSkipBtn">Skip</button>
             </div>
@@ -1045,8 +1055,12 @@ export function createStoryEngine(api) {
       };
 
       const full = line.text;
+      const replay=ov.querySelector("#dlgReplayBtn");
+      replay.hidden=!api.voices?.enabled();
+      replay.onclick=()=>api.voices?.play([[line.speaker,full]]);
       if (!atChoices) {
         st.dialogueHistory.push({ speaker: line.speaker, text: full });
+        replay.onclick();
         let ci = 0;
         typingTimer = setInterval(() => {
           ci += 2;
@@ -1076,9 +1090,17 @@ export function createStoryEngine(api) {
             if (ch.journalNote) addJournalNote(dlg.npc + " — Conversation", ch.journalNote);
             st.dialogueHistory.push({ speaker: "Veer", text: ch.label });
             st.dialogueHistory.push({ speaker: dlg.npc, text: ch.reply });
-            api.setTalking(true);
-            ov.querySelector(".speaking").textContent = dlg.npc;
-            txtEl.textContent = ch.reply;
+            const display=(name,text)=>{
+              ov.querySelector(".speaking").textContent=name;
+              txtEl.textContent=text;
+            };
+            const reply=()=>display(dlg.npc,ch.reply);
+            reply();
+            replay.onclick=()=>{
+              if(api.voices?.enabled())display("Veer",ch.label.replace(/\s*\([^)]*honor\)/gi,""));
+              api.voices?.play([["Veer",ch.label],[dlg.npc,ch.reply]],display,reply);
+            };
+            replay.onclick();
             foot.innerHTML = "";
             const doneBtn = document.createElement("button");
             doneBtn.className = "sBtn primary";
@@ -1253,7 +1275,7 @@ export function createStoryEngine(api) {
     if (arrivalScenes[m.id] === obj.id) playCutscene(m.cutscene);
     else if (reveal) {
       const h = floor(obj.x, obj.z);
-      playCutscene({eyebrow: reveal[0], line: reveal[1], dur: 5.6,
+      playCutscene({eyebrow: reveal[0], line: reveal[1], speaker:"Veer", dur: 5.6,
         cam: [obj.x+2.6,h+2.8,obj.z+3.5,obj.x,h+.65,obj.z],
         interior: obj.homeOffset != null});
     }
@@ -1378,7 +1400,7 @@ export function createStoryEngine(api) {
   function directCamera() {
     if (!activeCutscene || activeCutscene.isVideo) return;
     const u = Math.min(1, (getTime() - activeCutscene.start) / activeCutscene.dur);
-    if (u >= 1) return skipCutscene();
+    if (u >= 1 && (!activeCutscene.speaking || getTime()-activeCutscene.start>14)) return skipCutscene();
     const [cx,cy,cz,lx,ly,lz] = activeCutscene.cam;
     const camera = getCam();
     const eased = u*u*(3-2*u);

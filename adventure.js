@@ -1,3 +1,4 @@
+import {createVoices} from "./systems/voices.js";
 import {settlements, eastRoads, buildDistricts} from "./systems/karnataka.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -1147,7 +1148,7 @@ function expand(f, block) {
         0.08,
         1.65 - 0.39 * n,
       ).rotation.x = PI / 2;
-    marks.push({ x, z, o, id: i + 1 });
+    marks.push({ x, z, o, shield:true, id: i + 1 });
   }
   for (let i = 0; i < 3; i++) {
     let x = 78 + i * 3,
@@ -2650,10 +2651,13 @@ function greet(a) {
     const speak=(question,answer)=>{
       panel(a.name+" · "+t.name,"<p>Veer — "+question+"</p><p>"+answer+"</p>",null);
       portrait(a.o);
+      const replay=()=>voices.play([["Veer",question],[a.name,answer]]);
+      replay();
       button("What do you do here?",()=>speak("Tell me about "+t.trade.toLowerCase()+".",a.line));
       button("Any news?",()=>speak("What have you heard?",(a.name===t.first?t.second:t.first)+" told me this — “"+(a.name===t.first?t.news:t.tale)+"”"));
       button("Show me the roads",()=>directory(()=>greet(a)));
       button("Farewell",close);
+      if(voices.enabled()) button("Replay voices",replay);
     };
     speak("May I stop for a moment?",p.bonds[a.name]?"Back again, Veer? Sit awhile.":"Welcome to "+t.name+". My name is "+a.name+".");
     p.bonds[a.name]=1;
@@ -2694,6 +2698,9 @@ function greet(a) {
     null,
   );
   portrait(a.o);
+  const greetingLine=document.querySelector("article p").textContent;
+  const replay=()=>voices.play([[n,greetingLine]]);
+  replay();
   if (!p.promises[n]) {
     button("Return the lost seal", () => {
       p.promises[n] = "returned";
@@ -2738,6 +2745,7 @@ function greet(a) {
       close();
     });
   button("Leave", close);
+  if(voices.enabled()) button("Replay voice",replay);
 }
 let updateDistricts, lastTurn="";
 function community(dt) {
@@ -3135,6 +3143,7 @@ function task(i) {
       if (done) {
         say("Reward · +30 silver and 8 arrows");
         p.jobs[i] = 2;
+        if(i===1)for(const m of marks)m.o.visible=true;
         honor(22, ["Pepper Quay", "Banyan grove", "South gate"][i]);
         p.silver += 30;
         p.arrows += 8;
@@ -3423,24 +3432,25 @@ function findTarget(range) {
   cam.getWorldDirection(camDir);
   for (let a of pool) {
     if (!a.o.visible) continue;
-    if (!a.hp && !a.isPred && (weapon || p.jobs[1] !== 1)) continue;
+    if(a.shield ? weapon!==0 : !a.hp && !a.isPred)continue;
     let d = dist(p, a);
     if (d > range) continue;
-    let ty = a.o.position.y + (a.isPred ? 0.68 : 1.15);
+    let ty = a.o.position.y + (a.shield ? 1.6 : a.isPred ? 0.68 : 1.15);
     proj.set(a.x, ty, a.z);
     // Reject targets behind camera
     if (proj.clone().sub(cam.position).dot(camDir) < 0.2) continue;
     if (weapon === 0) {
       // True center-screen NDC crosshair projection for Bow (works identically in shoulder, ADS & wide view!)
       proj.project(cam);
-      const rad = hypot(proj.x, proj.y);
+      const rad = hypot(proj.x*cam.aspect, proj.y);
       const dxH = a.x - p.x,
         dzH = a.z - p.z;
       const hipOk =
         !aiming &&
         dxH * sin(yaw) - dzH * cos(yaw) > 0 &&
         abs(dxH * cos(yaw) + dzH * sin(yaw)) < 0.85 + d * 0.11;
-      const maxRad = aiming ? 0.16 : 0.34;
+      // A shield near the camera may span much more than the reticle.
+      const maxRad = aiming ? (a.shield ? .07+2.1/(d+2) : .18) : .34;
       if ((abs(proj.z) > 1 || rad > maxRad) && !hipOk) continue;
       let blockedRay = false;
       for (let u = 0.3; u < d - 0.35; u += 0.4) {
@@ -3464,7 +3474,7 @@ function findTarget(range) {
           a.o.position.y + (a.isPred ? 0.92 : 1.62),
           a.z,
         ).project(cam);
-        candidate._crit = aiming && hypot(headP.x, headP.y) < 0.095;
+        candidate._crit = !a.shield && aiming && hypot(headP.x*cam.aspect, headP.y) < 0.095;
       }
     } else {
       // Generous responsive melee cone for Talwar & Spear (forward direction + screen check)
@@ -3557,7 +3567,11 @@ function attack() {
             a.hp +
             " HP left",
         );
-    } else if (!a.hp) {
+    } else if (a.shield) {
+      if(p.jobs[1]!==1){
+        say(p.jobs[1]===0 ? "Practice hit · Speak to Ila to start the trial" : "Practice hit");
+        return;
+      }
       a.o.visible = false;
       p.hits.push(a.id);
       say(
@@ -3600,7 +3614,12 @@ function attack() {
     p.arrows--;
     save();
     const isCrit = !!candidate?._crit;
-    let o = group(scene, p.x, hero.position.y + 1.48, p.z);
+    const origin = new V(p.x,hero.position.y+(keys.control && p.mode==="foot" ? 1.01 : 1.45),p.z);
+    if(aiming){
+      const hand=hero.hand.getWorldPosition(new V());
+      if(hand.distanceTo(origin)<1.1 && !blocked(hand.x,hand.z,.06,hand.y))origin.copy(hand);
+    }
+    let o = group(scene,origin.x,origin.y,origin.z);
     pole(o, aiming ? 0xffe296 : 0x9b6b3a, 0, 0, 0, 0.022, 0.98, 0.022);
     const tip = new T.Mesh(new T.ConeGeometry(0.038, 0.14, 6), new T.MeshStandardMaterial({ color: 0xe6edf2, metalness: 0.92, roughness: 0.2 }));
     tip.position.y = 0.54; o.add(tip);
@@ -3609,30 +3628,34 @@ function attack() {
     // Exact camera-center world direction ray when free-aiming, pinpoint lock when over target!
     const aimDir = new V();
     cam.getWorldDirection(aimDir);
-    let v = candidate
-      ? new V(
-          candidate.x,
-          candidate.o.position.y +
-            (isCrit
-              ? candidate.isPred
-                ? 0.92
-                : 1.62
-              : candidate.isPred
-                ? 0.65
-                : 1.24),
-          candidate.z,
-        ).sub(o.position)
-      : cam.position.clone().addScaledVector(aimDir,44).sub(o.position);
-    let spd = aiming ? 56 : 44;
-    let life = min(1.3, v.length() / spd);
-    v.normalize();
+    let endpoint=cam.position.clone().addScaledVector(aimDir,44+cam.position.distanceTo(origin));
+    if(candidate){
+      const aimHeight=candidate.shield ? 1.6 : candidate.isPred ? (isCrit ? .92 : .65) : (isCrit?1.62:1.24);
+      endpoint.set(candidate.x,candidate.o.position.y+aimHeight,candidate.z);
+    } else {
+      // Converge on the first surface under the crosshair, even in shoulder view.
+      for(let d=cam.position.distanceTo(origin);d<48;d+=.2){
+        const point=cam.position.clone().addScaledVector(aimDir,d);
+        if(point.distanceTo(origin)>44)break;
+        if(point.y<=surface(point.x,point.z) || blocked(point.x,point.z,.04,point.y)){
+          endpoint=point;
+          break;
+        }
+      }
+    }
+    const spd=aiming?56:44;
+    const v=endpoint.sub(origin);
+    const life=Math.max(.03,v.length()/spd);
+    const gravity=5.6;
+    v.multiplyScalar(1/(life*spd));
+    v.y+=gravity*life/(2*spd);
     o.quaternion.setFromUnitVectors(new V(0, 1, 0), v);
     shots.push({
       o,
       v,
       spd,
       life,
-      grav: candidate || aiming ? 0.35 : 2.2,
+      grav:gravity,
       hitAny: (tgt) => impact(tgt, isCrit && tgt.o===candidate?.o),
     });
   }
@@ -3690,15 +3713,18 @@ function adventure(dt) {
     }
   }
   for (let s of [...shots]) {
+    const elapsed=min(dt,s.life);
+    // Midpoint integration keeps aimed shots consistent across frame rates.
+    const halfDrop=s.grav*elapsed/(2*s.spd);
     if (s.grav) {
-      s.v.y -= s.grav * dt * 0.12;
+      s.v.y -= halfDrop;
       s.o.quaternion.setFromUnitVectors(
         new V(0, 1, 0),
         s.v.clone().normalize(),
       );
     }
     // Sample the whole flight segment in order, including obstructions between frames.
-    const distance=(s.spd||42)*min(dt,s.life);
+    const distance=s.spd*elapsed;
     const steps=max(1,Math.ceil(distance/.16));
     const pool=[...marks,...foes,...predators.filter(pr=>pr.hp>0),...(expansion?.getCombatTargets()||[])];
     let stopped=false;
@@ -3710,7 +3736,14 @@ function adventure(dt) {
       }
       for(const target of pool){
         if(!target.o?.visible || target.dead || target.alive===false || target.fallUntil>time) continue;
-        if(!target.hp && !target.isPred && !target.isRes && p.jobs[1]!==1) continue;
+        if(target.shield){
+          const dy=q.y-target.o.position.y-1.6;
+          if(abs(q.z-target.z)>.28 || (q.x-target.x)**2+dy*dy>.86**2)continue;
+          s.hitAny(target);
+          stopped=true;
+          break;
+        }
+        if(!target.hp && !target.isPred && !target.isRes)continue;
         const radius=target.isPred ? .83 : .54;
         if((q.x-target.x)**2+(q.z-target.z)**2>radius*radius) continue;
         const dy=q.y-target.o.position.y;
@@ -3720,6 +3753,7 @@ function adventure(dt) {
         break;
       }
     }
+    s.v.y-=halfDrop;
     s.life-=dt;
     if(stopped || s.life<=0){
       discardArrow(s);
@@ -4030,6 +4064,7 @@ function button(title, fn, parent = document.querySelector("article")) {
 }
 let speaker;
 function releaseSpeaker() {
+  voices.stop();
   if (speaker) {
     speaker.talking = false;
     if (portraitKey) portraitKey.intensity = 0;
@@ -4046,7 +4081,8 @@ function portrait(o) {
 function clearInput() {
   keys = {};
   bufferedStrike=0;
-  mouseDown = aiming = blocking = drag = wheel = false;
+  setAim(false);
+  mouseDown = blocking = drag = wheel = false;
   panX = panY = 0;
   focus = null;
   $("wheel").hidden = true;
@@ -4151,23 +4187,58 @@ function menu() {
     close,
   ), box);
 }
+const keyRow=(key,label)=>'<span><kbd>'+key+'</kbd> '+label+'</span>';
 function controls(back) {
-  panel(
-    "Controls",
-    "<p>W A S D &nbsp; Move · Boat: W/S thrust/reverse, A/D rudder steer<br>Shift &nbsp; Sprint, gallop or fast-swim · C &nbsp; Walk<br>Mouse or ← → &nbsp; Turn camera · ↑ ↓ &nbsp; Tilt<br>1 Bow · 2 Talwar · 3 Spear · X/B hold · Shield block · G · Dodge roll<br>Space · Jump or skip scene · Ctrl · Crouch<br>Hold Q · All equipment · Scroll · Cycle weapons<br>Right click hold · Aim (ADS) · F / Left click · Attack or hold to repeat · V · Cycle Camera (Wide / RDR2 Near / Close)<br>J · Story missions (18) · H · Call horse · R · Craft arrows<br>E · Talk, enter homes/temple, rob fallen NPCs, fish, rest, open chest, board/dock boat<br>M · World Map · I / Tab · Satchel · Esc · Pause</p><p>Keep left of the shrine for the east passage or ride the outer temple lanes. Follow the Royal Highway from King’s Bridge through Agricultural Village, Vijayanagara Capital, and the Royal Palace, or sail south and west to Fishing Village and the Hidden River Settlement. Progress saves automatically on this device.</p>",
-    back,
-  );
+  const sections=[
+    ["Explore",[["W A S D","Move"],["Shift","Sprint or gallop"],["C","Walk"],["Space","Jump or skip scene"],["Ctrl","Crouch"],["E","Talk, interact or mount"],["H","Call horse"],["W S / A D","Boat speed / turn"]]],
+    ["Bow & combat",[["1 2 3","Bow, talwar, spear"],["Right mouse","Hold to aim"],["Z","Toggle aim"],["Left mouse / F","Fire or attack"],["R","Refill arrows"],["X / B","Hold to block"],["G","Dodge"],["Q","Hold for equipment"]]],
+    ["Menus & camera",[["M","World map"],["J","Mission journal"],["Tab / I","Satchel"],["Mouse / ↑ ↓ ← →","Look and aim"],["V","Change camera"],["P","Photo mode"],["K","Controls"],["Esc","Pause or go back"]]],
+  ];
+  panel("Controls",'<div id="keyGuide">'+sections.map(([title,items])=>
+    '<section><h3>'+title+'</h3>'+items.map(([key,label])=>keyRow(key,label)).join("")+'</section>').join("")+
+    '</div><p>Equip the bow with 1. Hold right mouse or press Z, aim at a target, then left-click or press F. A red ring means target lock. Hold fire to repeat. Scroll to switch weapons.</p><p>Keep left of the shrine for the east passage or ride the outer temple lanes. Progress saves on this device.</p>',back);
+}
+let lastHelp="";
+function showKeys(ride,sail,swim){
+  const state=sail?"boat":swim?"swim":ride?"ride":"foot";
+  const id=state+weapon+aiming+blocking+!!p.arrows;
+  if(lastHelp===id)return;
+  lastHelp=id;
+  const actions=sail?[["W S","Speed"],["A D","Turn"],["E","Dock"]]:
+    swim?[["WASD","Swim"],["Shift","Fast swim"]]:
+    blocking?[["X / B","Guard"],["G","Dodge"]]:
+    weapon===0?[["1","Bow"],["RMB / Z",aiming?"Exit aim":"Aim"],["LMB / F","Fire"],["R","Refill"]]:
+    [["1 2 3","Weapons"],["F",weapon<3?"Attack":"Use"],["X","Block"],["G","Dodge"]];
+  $("help").innerHTML='<div>'+actions.map(a=>keyRow(...a)).join("")+'</div><div>'+
+    [[ride?"E":"Q",ride?"Dismount":"Gear"],["M","Map"],["J","Journal"],["Tab","Bag"],["K","Controls"],["Esc","Pause"]].map(a=>keyRow(...a)).join("")+'</div>';
 }
 function settings(back) {
   panel(
     "Settings",
     "<label>Graphics<select id=q><option>Low</option><option>Medium</option><option>High</option><option>Ultra · up to native 8K</option></select></label><small id=renderSize></small><label>Volume<input type=range id=v min=0 max=1 step=.01 value=" +
       vol +
-      "></label><label>Sensitivity<input id=mouse type=range min=1 max=10 step=.1></label><label>Camera distance<input id=distance type=range min=3 max=8 step=.25></label><label>Show FPS<input id=rate type=checkbox></label>",
+      "></label><label>Dialogue voices<input type=checkbox id=voicesOn></label><label>Voice volume<input id=voiceLevel type=range min=0 max=1 step=.05></label><button id=voiceSample>Preview Veer and Meera</button><small id=voiceStatus role=status></small><label>Sensitivity<input id=mouse type=range min=1 max=10 step=.1></label><label>Camera distance<input id=distance type=range min=3 max=8 step=.25></label><label>Show FPS<input id=rate type=checkbox></label>",
     back,
   );
   visualOptions();
   resize();
+  const toggle=$("voicesOn"), level=$("voiceLevel"), sample=$("voiceSample"), status=$("voiceStatus");
+  toggle.checked=prefs.voices;
+  toggle.disabled=!voices.supported;
+  level.value=prefs.speechVolume;
+  function syncVoices(){
+    voices.stop();
+    level.disabled=!voices.supported || !toggle.checked;
+    sample.disabled=level.disabled || !vol || !Number(level.value);
+    status.textContent=!voices.supported ? "Speech unavailable · Subtitles are on" :
+      sample.disabled ? "Voices muted · Subtitles are on" : "English · Uses your device’s voices";
+  }
+  toggle.onchange=()=>{prefs.voices=toggle.checked;syncVoices();remember()};
+  level.oninput=()=>{prefs.speechVolume=+level.value;syncVoices();remember()};
+  sample.onclick=()=>voices.play([["Veer","Meera, which road leads to the sea?"],["Meera","Follow the lanterns, Veer. The tide is turning."]],
+    (name,text)=>status.textContent=name+" — "+text,
+    ok=>status.textContent=ok?"Preview complete":"Speech unavailable · Check your device’s English voices");
+  syncVoices();
   $("q").selectedIndex = quality;
   $("q").onchange = (e) => {
     quality = e.target.selectedIndex;
@@ -4177,6 +4248,7 @@ function settings(back) {
   };
   $("v").oninput = (e) => {
     volume(+e.target.value);
+    syncVoices();
     remember();
   };
   $("distance").value = prefs.range || 4.5;
@@ -4282,8 +4354,11 @@ function mission(seq = [], error = false) {
   if (!(p.step % 2)) {
     panel(a[2] + " · " + a[3], "<p>" + a[4] + "</p>", null);
     portrait(actors[3 + (p.step >> 1)]);
+    voices.play([[a[2],a[4]]]);
     button(a[5], () => {
-      panel(a[2], "<p>" + a[6] + "</p>", null);
+      panel(a[2], "<p>Veer — "+a[5]+"</p><p>" + a[6] + "</p>", null);
+      portrait(actors[3 + (p.step >> 1)]);
+      voices.play([["Veer",a[5]],[a[2],a[6]]]);
       button("Accept the task", advance);
     });
     button("Follow the clue", advance);
@@ -4312,6 +4387,7 @@ function mission(seq = [], error = false) {
 }
 function volume(v) {
   vol = v;
+  if (!v) voices.stop();
   if (gain) gain.gain.value = v;
   $("sound").lastChild.textContent = v ? "SOUND ON" : "SOUND OFF";
 }
@@ -4686,6 +4762,7 @@ function tone(f, t) {
 $("sound").onclick = () => {
   audio();
   volume(vol ? 0 : 0.45);
+  remember();
 };
 function toggleFull(e) {
   e?.stopPropagation?.();
@@ -7543,6 +7620,7 @@ function world() {
       $("hud").hidden = true;
       if (document.pointerLockElement) document.exitPointerLock();
     },
+    voices,
     setTalking(value) { if (speaker) speaker.talking = value; },
     frameSpeaker(o) {
       o.rotation.y = atan2(p.x - o.position.x, p.z - o.position.z);
@@ -8065,7 +8143,7 @@ function start(resume, demo = false) {
         }
       }
   }
-  for (let m of marks) m.o.visible = !p.hits.includes(m.id);
+  for (let m of marks) m.o.visible = p.jobs[1]!==1 || !p.hits.includes(m.id);
   for (let f of foes) {
     f.o.visible = !p.defeated.includes(f.id);
     f.stun = f.strike = 0;
@@ -8204,7 +8282,7 @@ function visualOptions() {
       resize();
     };
     label.append(sel);
-    host.insertBefore(label, host.querySelector("button"));
+    host.insertBefore(label, host.querySelector("button:last-child"));
   }
 }
 function preset() {
@@ -8274,7 +8352,7 @@ function loop(now) {
     }
     if (speaker) {
       frameStep = dt;
-      if (!storyEngine?.isOverlayOpen()) speaker.talking = true;
+
       speaker.pose(0, 0, false);
       let w = speaker.position,
         y = w.y + 1.54,
@@ -8381,11 +8459,11 @@ function loop(now) {
     yPre = floor(p.x, p.z),
     wading = !sail && !ride && yPre < 0.04 && yPre >= -0.55,
     swim = !sail && !ride && yPre < -0.55;
-  yaw += dt * 1.96 * ((keys.arrowright || 0) - (keys.arrowleft || 0));
+  yaw += dt * (aiming ? .68:1.96) * ((keys.arrowright || 0) - (keys.arrowleft || 0));
   pitch = clamp(
-    pitch + dt * ((keys.arrowdown || 0) - (keys.arrowup || 0)),
-    0.02,
-    0.95,
+    pitch + dt * (aiming ? .54 : 1) * ((keys.arrowdown || 0) - (keys.arrowup || 0)),
+    -.85,
+    .95,
   );
   if (cut) keys = {};
   blocking = !!(keys.x || keys.b) && !sail && !swim && !cut && dodgeTimer <= 0;
@@ -8745,19 +8823,8 @@ function loop(now) {
       : "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + unread + "</small>" + (pin ? "Custom marker" : objective());
   }
   $("hint").textContent = focus ? "E   ·   " + focus[0] : "";
-  $("help").textContent =
-    (ride
-      ? "Horse stamina " + Math.ceil(p.energy) + "% · Shift Gallop"
-      : sail
-        ? "Sailing · W/S Thrust/Rev · A/D Rudder · E Dock"
-        : swim
-          ? "Swimming · Stamina " + Math.ceil(stamina) + "% · Shift Fast"
-          : wading
-            ? "Wading · Stamina " + Math.ceil(stamina) + "%"
-            : blocking
-              ? "Shield Blocking"
-              : "WASD Move · Shift Sprint · X Block · G Dodge") +
-    " · J Journal · P Photo · M Map · Tab Bag · Esc Pause";
+  showKeys(ride,sail,swim);
+  if(ride||swim||wading)$("kit").textContent+=" · "+(ride?"Horse "+Math.ceil(p.energy):"Stamina "+Math.ceil(stamina))+"%";
   weatherTick(h, swim, sail);
   let eyeY = swim ? max(1.05, h + 1.85) : h + (keys.control ? 0.99 : 1.42);
   eyeSmooth =
@@ -8812,6 +8879,18 @@ function loop(now) {
     cam.fov = T.MathUtils.damp(cam.fov, targetFov, 8, dt);
     cam.updateProjectionMatrix();
   }
+  cameraArm = min(length, T.MathUtils.damp(cameraArm, length, 7, dt));
+  length = cameraArm;
+  hero.visible = length > 1.16 || !!cut;
+  const shake =
+    hitShake > 0 ? (hitShake = max(0, hitShake - dt * 2.5)) * 0.12 : 0;
+  cam.position.copy(center).addScaledVector(ray, length);
+  if (shake) {
+    cam.position.x += (Math.random() - 0.5) * shake;
+    cam.position.y += (Math.random() - 0.5) * shake;
+  }
+  cam.lookAt(center);
+  cam.updateMatrixWorld();
   const ret = $("reticle"),
     aimInf = $("aiminfo");
   if (ret) {
@@ -8859,17 +8938,6 @@ function loop(now) {
       } else aimInf.hidden = true;
     }
   }
-  cameraArm = min(length, T.MathUtils.damp(cameraArm, length, 7, dt));
-  length = cameraArm;
-  hero.visible = length > 1.16 || !!cut;
-  const shake =
-    hitShake > 0 ? (hitShake = max(0, hitShake - dt * 2.5)) * 0.12 : 0;
-  cam.position.copy(center).addScaledVector(ray, length);
-  if (shake) {
-    cam.position.x += (Math.random() - 0.5) * shake;
-    cam.position.y += (Math.random() - 0.5) * shake;
-  }
-  cam.lookAt(center);
   // Chunk meshes are in world coordinates. Hide the marker only along the camera arm.
   for(const {root} of chunks.values()){
     const ring=root.userData.travelRing;
@@ -8893,6 +8961,8 @@ function loop(now) {
 }
 let wasLocked = false;
 let prefs = {
+    voices:true,
+    speechVolume:1,
     look: 3.3,
     cover: 1,
     reach: 1,
@@ -8919,6 +8989,10 @@ let prefs = {
   startFrame = 0,
   fps = 0,
   resScale = 1;
+const voices=createVoices(
+  ()=>({enabled:prefs.voices,level:Math.min(1,vol*1.8)*prefs.speechVolume}),
+  name=>{if(speaker)speaker.talking=!!name && name!=="Veer"}
+);
 const remember = () =>
   (localStorage.monsoonPrefs = JSON.stringify({ ...prefs, quality, vol }));
 function lock() {
@@ -8964,7 +9038,7 @@ function equip(n) {
   bufferedStrike=0;
   mouseDown=false;
   keys.f=0;
-  if(weapon>=3) aiming=false;
+  setAim(false);
   attackUntil=action=0;
   say(weapons[weapon]+(weapon===0?" · "+p.arrows+" arrows":""));
   tone(260 + weapon * 30, 0.09);
@@ -9169,14 +9243,32 @@ onresize = resize;
 oncontextmenu = (e) => {
   if (active) e.preventDefault();
 };
-onpointerdown = (e) => {
+let preAimPitch=null;
+function setAim(value){
+  if(value===aiming)return;
+  if(value && (weapon>2 || p.mode==="boat" || floor(p.x,p.z)<-.45))return;
+  if(value && weapon===0){
+    preAimPitch=pitch;
+    if(pitch>.15)pitch=.01;
+    panY=0;
+  }else if(!value && preAimPitch!=null){
+    pitch=preAimPitch;
+    preAimPitch=null;
+    panY=0;
+  }
+  aiming=value;
+}
+// Pointer events only signal the first button down and last button up.
+// Mouse events also report a left click while right-click is held.
+onmousedown = (e) => {
   if (!active || storyEngine?.isPhotoMode() || cut || wheel || e.target !== renderer.domElement) return;
   if (e.button === 2 && weapon<3 && p.mode!=="boat") {
-    aiming = true;
+    setAim(true);
     lock();
     return;
   }
-  if ((document.pointerLockElement || aiming) && e.button === 0) {
+  if (e.button===0 && (document.pointerLockElement || aiming || weapon===0)) {
+    if(!document.pointerLockElement) lock();
     mouseDown = true;
     useItem();
   } else {
@@ -9184,8 +9276,8 @@ onpointerdown = (e) => {
     lock();
   }
 };
-onpointerup = (e) => {
-  if (e.button === 2) aiming = false;
+onmouseup = (e) => {
+  if (e.button === 2) setAim(false);
   if (e.button === 0) mouseDown = false;
   drag = false;
 };
@@ -9207,7 +9299,7 @@ onpointermove = (e) => {
     }
     return;
   }
-  if (document.pointerLockElement || drag) {
+  if (document.pointerLockElement || drag || aiming) {
     const sens = aiming ? 0.52 : 1.0;
     panX += e.movementX * prefs.look * 0.001 * sens;
     panY += e.movementY * prefs.look * 0.001 * sens;
@@ -9249,6 +9341,7 @@ onkeydown = (e) => {
     return;
   }
   if (!active) {
+    if(k==="k" && $("keyGuide") && !$("veil").hidden)return close();
     if ($("veil").className === "paused" && !$("veil").hidden) {
       if (k === "m") return atlas();
       if (k === "j") return storyEngine.openJournal();
@@ -9271,8 +9364,12 @@ onkeydown = (e) => {
   if (storyEngine?.isPhotoMode()) { if (k === "escape") storyEngine.togglePhotoMode(); return; }
   if (k === "escape") return pause();
   if (wheel) return;
+  if(k==="k")return controls(close);
   keys[k] = 1;
+  if (k === "z") setAim(!aiming);
   if (k === "q") {
+    setAim(false);
+    mouseDown=false;
     clearTimeout(wheelTimer);
     wheel = true;
     chosen = weapon;
@@ -9348,6 +9445,8 @@ hudFull.setAttribute("aria-label", "Toggle fullscreen");
 document.addEventListener("fullscreenchange", syncFullUI);
 document.addEventListener("webkitfullscreenchange", syncFullUI);
 syncFullUI();
+const helpButton=button("K · Controls",()=>controls(close),$("tools"));
+helpButton.id="openKeys";
 button("Ⅱ", pause, $("tools"));
 $("buttons").textContent = "Loading journey…";
 loadPeople().catch((e) => {
