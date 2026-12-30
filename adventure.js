@@ -1747,7 +1747,7 @@ function atlas() {
     }
     if(k>1.65){
       for(const loc of sites) points.push([loc,"✦","#16544a"]);
-      for(const [u,v,name] of [[93,0,"Royal temple"],[36.8,-17,"Falls"],[37,0,"King’s Bridge"],[-69,0,"Tide Isle"],[-23,0,"Port market"],[37,48,"South crossing"]])
+      for(const [u,v,name] of [[-29,homeZ(),"Veer’s home"],[93,0,"Royal temple"],[36.8,-17,"Falls"],[37,0,"King’s Bridge"],[-69,0,"Tide Isle"],[-23,0,"Port market"],[37,48,"South crossing"]])
         points.push([{x:u,z:v,name},"✦","#70471b"]);
     }
     for(const [loc,symbol,color] of points){
@@ -1937,10 +1937,10 @@ function progress() {
       .querySelector("article")
       .insertAdjacentHTML(
         "beforeend",
-        "<p>Trail saddle equipped · Half gallop stamina cost</p>",
+        "<p>Trail saddle equipped · Quicker acceleration and braking</p>",
       );
   else if (p.silver >= 30)
-    button("Buy trail saddle · 30 silver", () => {
+    button("Trail saddle · Faster starts and stops · 30 silver", () => {
       p.saddle = true;
       p.silver -= 30;
       save();
@@ -2014,9 +2014,7 @@ function character() {
       p.hp +
       " · Silver " +
       p.silver +
-      "<br>Horse stamina " +
-      Math.round(p.energy) +
-      "% · " +
+      "<br>Unlimited gallop · " +
       (p.saddle ? "Trail" : "Standard") +
       " saddle</p><p>" +
       Object.entries({ ...p.bonds, ...p.repute })
@@ -2070,61 +2068,65 @@ function slots() {
   }
   button("Back", pause);
 }
-const wildlife = [];
+import {makeHerdAnimal} from "./systems/herds.js";
+const wildlife = [], herds=[];
+function addGrazer(big,x,z,i) {
+  const o=group(), radius=big?.84:.27;
+  for(let n=1;n<=72 && (blocked(x,z,radius)||floor(x,z)<.2);n++){
+    x+=sin(n*2.4)*Math.sqrt(n)*.9;
+    z+=cos(n*2.4)*Math.sqrt(n)*.9;
+  }
+  makeHerdAnimal(o,big,i);
+  o.visible=false;
+  o.rotation.y=i*2.2;
+  o.position.set(x,floor(x,z),z);
+  herds.push({big,x,z,hx:x,hz:z,o,radius,i,pace:0,avoid:0});
+  if(big)contact(o,2.8,4.4);
+  else deer.push(o);
+}
+function herdClear(x,z,r,ignore){
+  for(const other of herds){
+    if(other===ignore || !other.o.visible)continue;
+    const dx=x-other.x,dz=z-other.z;
+    if(abs(dx)>3 || abs(dz)>3) continue;
+    const radius=r+other.radius;
+    if(dx*dx+dz*dz<radius*radius)return false;
+  }
+  return true;
+}
+function herdTick(dt){
+  for(const a of herds){
+    const {o,big,i,hx,hz,radius}=a, d=dist(p,a);
+    o.visible=!p.vault && d<76;
+    if(!o.visible)continue;
+    const t=time*.23+i*2.15, flee=d<(big?4:8);
+    const dx=flee?a.x-p.x:hx+sin(t)*4-a.x;
+    const dz=flee?a.z-p.z:hz+cos(t*.87)*4-a.z;
+    const angle=time<a.avoid?a.escape:atan2(dx,dz);
+    const diff=atan2(sin(angle-o.rotation.y),cos(angle-o.rotation.y));
+    const turn=dt*(big?1:4.7);
+    o.rotation.y+=clamp(diff,-turn,turn);
+    const vx=sin(o.rotation.y),vz=cos(o.rotation.y);
+    const target=abs(diff)>1.2?0:flee?(big?1.7:5.4):min(hypot(dx,dz),big?.82:1.25);
+    a.pace=T.MathUtils.damp(a.pace,target,big?2:6,dt);
+    const dxStep=vx*a.pace*dt,dzStep=vz*a.pace*dt;
+    if((d<radius+1.2 && dxStep*(a.x-p.x)+dzStep*(a.z-p.z)<0) ||
+       !herdClear(a.x+dxStep,a.z+dzStep,radius,a) ||
+       !animalStep(a,dxStep,dzStep,radius)){
+      a.pace=0;
+      if(time>=a.avoid){a.avoid=time+(big?2.8:1);a.escape=o.rotation.y+1.85;}
+    }
+    o.position.set(a.x,floor(a.x,a.z),a.z);
+    const r=big?.98:.37;
+    const slope=Math.atan2(floor(a.x+vx*r,a.z+vz*r)-floor(a.x-vx*r,a.z-vz*r),2*r);
+    o.walk(a.pace*dt,a.pace,time,clamp(slope,-.38,.38));
+  }
+}
 function animals() {
   function create(kind, x, z, i) {
-    let o = group(),
-      limbs = [],
-      tail,
-      wing = [],
-      trunk;
-    let grey = 0x716d65,
-      blue = 0x145080,
-      plume = 0x126555;
-    if (kind === "elephant") {
-      form(o, grey, [
-        [-1.58, 0.05, 0.19],
-        [-1.26, 0.71, 0.84],
-        [-0.72, 0.89, 1.01],
-        [0, 0.97, 1.04],
-        [0.83, 0.89, 0.96],
-        [1.36, 0.67, 0.79],
-        [1.52, 0.18, 0.27],
-      ]).rotation.x = PI / 2;
-      o.children[0].position.y = 1.95;
-      ball(o, grey, 0, 2.26, 1.4, 1.43, 1.71, 1.62);
-      trunk = group(o, 0, 2.26, 1.92);
-      form(trunk, grey, [
-        [-1.99, 0.092, 0.105, 0.74],
-        [-1.84, 0.121, 0.114, 0.57],
-        [-1.42, 0.136, 0.148, 0.42],
-        [-0.85, 0.164, 0.18, 0.39],
-        [-0.41, 0.21, 0.208, 0.25],
-        [0.08, 0.31, 0.32, 0],
-      ]);
-      for (let s of [-1, 1]) {
-        ball(o, grey, s * 0.76, 2.14, 1.24, 0.99, 1.55, 0.29).rotation.z =
-          -s * 0.26;
-        ball(o, hair, s * 0.484, 2.34, 1.96, 0.094, 0.071, 0.09);
-        tube(o, cream, 0.049, [
-          [s * 0.34, 1.97, 1.95],
-          [s * 0.42, 1.72, 2.24],
-          [s * 0.44, 1.68, 2.76],
-        ]);
-        for (let t of [-1, 1]) {
-          let l = group(o, s * 0.485, 1.79, t * 0.91);
-          limbs.push(l);
-          form(l, grey, [
-            [-1.78, 0.263, 0.293],
-            [-1.64, 0.296, 0.32],
-            [-1.23, 0.243, 0.255],
-            [-0.91, 0.305, 0.31],
-            [-0.67, 0.308, 0.339],
-            [0, 0.43, 0.51],
-          ]);
-        }
-      }
-    }
+    if(kind==="elephant")return addGrazer(true,x,z,i);
+    const o=group(), limbs=[], wing=[], blue=0x145080, plume=0x126555;
+    let tail;
     if (kind === "monkey") {
       ball(o, brown, 0, 0.52, 0, 0.275, 0.433, 0.57);
       ball(o, 0x775239, 0, 0.85, 0.187, 0.348, 0.339, 0.31);
@@ -2193,7 +2195,7 @@ function animals() {
       ball(o, 0xd69b48, 0, 0, 0, 0.134, 0.17, 0.47);
       tail = ball(o, 0xcf6726, 0, 0, -0.24, 0.066, 0.215, 0.156);
     }
-    wildlife.push({ o, kind, x, z, i, limbs, tail, wing, trunk });
+    wildlife.push({ o, kind, x, z, i, limbs, tail, wing });
   }
   for(const t of settlements){
     create("peacock",t.x+16,t.z-5,1);
@@ -2219,6 +2221,7 @@ function spawnPredators() {
   function makeCat(kind, x, z, i) {
     const o = animalRig(kind);
     contact(o, 1.35, 2.05);
+    o.rotation.order="YXZ";
     predators.push({
       o,
       kind,
@@ -2229,7 +2232,7 @@ function spawnPredators() {
       hp: 3,
 
       i,
-      isPred: true,
+      isPred: true, pace:0, kx:0, kz:0,
       alert: false,
       stun: 0,
       strike: 0,
@@ -2251,78 +2254,96 @@ function spawnPredators() {
     [142, -8],
   ].forEach(([x, z], i) => makeCat("lion", x, z, i + 4));
 }
+function resetCat(c) {
+  Object.assign(c,{hp:3,x:c.hx,z:c.hz,alert:false,pace:0,windup:0,stun:0,strike:0,kx:0,kz:0,roarAt:0});
+  c.o.rotation.set(0,0,0,"YXZ");
+  c.o.visible=false;
+}
+function animalStep(c,dx,dz,r) {
+  const x=c.x+dx,z=c.z+dz,h=floor(x,z);
+  if(h<.12 || abs(h-floor(c.x,c.z))>.26 || blocked(x,z,r)) return false;
+  c.x=x; c.z=z;
+  return true;
+}
 function predatorsTick(dt) {
-  for (let pr of predators) {
-    if (pr.hp <= 0) {
-      if (time > pr.respawn) {
-        pr.hp = 3;
-        pr.x = pr.hx;
-        pr.z = pr.hz;
-        pr.alert = false;
-        pr.o.visible = true;
-      }
+  for (const c of predators) {
+    const {o,kind}=c, tiger=kind==="tiger";
+    if(c.hp<=0 && time>c.respawn && hypot(p.x-c.hx,p.z-c.hz)>35) resetCat(c);
+    const d=dist(c,p);
+    o.visible=!p.vault && d<78 && (c.hp>0 || time-c.fallStart<16);
+    if(!o.visible) { c.windup=0; continue; }
+    if(abs(c.kx)+abs(c.kz)>.01){
+      const decay=Math.exp(-6*dt);
+      animalStep(c,c.kx*(1-decay)/6,c.kz*(1-decay)/6,.5);
+      c.kx*=decay; c.kz*=decay;
+    }
+    if(c.hp<=0){
+      const t=clamp((time-c.fallStart)/.85,0,1);
+      const fall=t*t*(3-2*t);
+      o.rotation.x=0;
+      o.rotation.z=(c.i%2?1:-1)*fall*1.51;
+      o.position.set(c.x,floor(c.x,c.z)+.29*fall,c.z);
+      if(t<1) o.animate("idle",3,dt);
       continue;
     }
-    const d = dist(pr, p);
-    pr.o.visible = !p.vault && d < 78;
-    if (!pr.o.visible) continue;
-    let speedP = 0.8;
-    if (d < 20 && !cut && p.mode !== "boat") {
-      if (!pr.alert && time > pr.roarAt) {
-        pr.alert = true;
-        pr.roarAt = time + 12;
-        roarSfx(pr.kind === "lion");
-        say(
-          (pr.kind === "tiger" ? "Bengal tiger" : "Asiatic lion") +
-            " nearby · Watch out!",
-        );
-      }
-      if (time > pr.stun) {
-        const ang = atan2(p.x - pr.x, p.z - pr.z);
-        pr.o.rotation.y = ang;
-        speedP = d > 2.2 ? 3.8 : 0;
-        if (d > 2.0) {
-          const nx = pr.x + sin(ang) * dt * (pr.kind === "tiger" ? 4.4 : 4.0);
-          const nz = pr.z + cos(ang) * dt * (pr.kind === "tiger" ? 4.4 : 4.0);
-          if (!blocked(nx, nz, 0.55) && height(nx, nz) > 0.2) {
-            pr.x = nx;
-            pr.z = nz;
-          }
-        } else if (time > pr.strike) {
-          pr.strike = time + 1.65;
-          roarSfx(pr.kind === "lion");
-          damagePlayer(p.mode === "horse" ? 9 : 14, (pr.kind === "tiger" ? "Tiger" : "Lion") + " lunge");
-          if (p.hp === 100) { pr.x = pr.hx; pr.z = pr.hz; pr.alert = false; }
+    const hunt=d<20 && !cut && p.mode!=="boat";
+    if(hunt && !c.alert && time>c.roarAt){
+      c.roarAt=time+12;
+      roarSfx(!tiger);
+      say((tiger?"Bengal tiger":"Asiatic lion")+" nearby · G to dodge");
+    }
+    c.alert=hunt;
+    const t=time*.28+c.i*1.9;
+    const dx=(hunt?p.x:c.hx+sin(t)*7.5)-c.x, dz=(hunt?p.z:c.hz+cos(t*.9)*6.5)-c.z;
+    const ang=atan2(dx,dz);
+    if(!hunt || time<c.stun) c.windup=0;
+    let lift=0,leap=false;
+    o.rotation.x=0;
+    if(c.windup){
+      const u=time-c.windup;
+      if(u<.38){
+        lift=-.08*sin(PI*u/.38);
+      }else if(u<.73){
+        leap=true;
+        lift=.33*sin(PI*(u-.38)/.35);
+        o.rotation.x=-.15*cos(PI*(u-.38)/.35);
+        const step=min(dt*5.5,max(0,d-1));
+        animalStep(c,step*sin(o.rotation.y),step*cos(o.rotation.y),.52);
+        if(!c.hit && dist(c,p)<1.62 && cos(ang-o.rotation.y)>.48 &&
+          abs(floor(c.x,c.z)-floor(p.x,p.z))<1.15 &&
+          !blocked((c.x+p.x)/2,(c.z+p.z)/2,.22)){
+          c.hit=true;
+          damagePlayer(p.mode==="horse"?9:14,(tiger?"Tiger":"Lion")+" lunge");
         }
-      }
-    } else {
-      pr.alert = false;
-      const t = time * 0.28 + pr.i * 1.9;
-      const tx = pr.hx + sin(t) * 7.5,
-        tz = pr.hz + cos(t * 0.9) * 6.5;
-      if (!blocked(tx, tz, 0.55) && height(tx, tz) > 0.2) {
-        pr.o.rotation.y = atan2(tx - pr.x, tz - pr.z);
-        pr.x += (tx - pr.x) * dt * 0.85;
-        pr.z += (tz - pr.z) * dt * 0.85;
+      }else c.windup=0;
+    }else if(time>=c.stun && time>c.strike-.68){
+      const turn=atan2(sin(ang-o.rotation.y),cos(ang-o.rotation.y));
+      o.rotation.y+=clamp(turn,-5*dt,5*dt);
+      if(hunt && d<2.65 && time>=c.strike && abs(turn)<.35){
+        c.windup=time; c.strike=time+1.85; c.pace=0; c.hit=false;
+        roarSfx(!tiger);
+      }else{
+        const target=abs(turn)>1.1 ? 0 : hunt ? (d<2.4?0:tiger?5.2:4.6) : min(1.65,hypot(dx,dz));
+        c.pace=T.MathUtils.damp(c.pace,target,7,dt);
+        const step=c.pace*dt;
+        if(!animalStep(c,step*sin(o.rotation.y),step*cos(o.rotation.y),.52)) c.pace=0;
       }
     }
-    pr.o.position.set(pr.x, height(pr.x, pr.z), pr.z);
-
-    const hit = pr.strike - time > 1.05;
-    if (hit && pr.kind === "tiger") pr.o.animate("attack", 0.64, dt);
-    else if (time < pr.stun || speedP === 0) pr.o.animate("idle", 3.2, dt);
-    else if (speedP > 2) pr.o.animate("run", 0.54, dt);
-    else pr.o.animate("walk", 1.05, dt);
+    o.position.set(c.x,floor(c.x,c.z)+lift,c.z);
+    if(leap && tiger) o.animate("attack",.52,dt);
+    else if(leap || c.pace>2) o.animate("run",.54,dt);
+    else if(c.pace>.15) o.animate("walk",1.05,dt);
+    else o.animate("idle",3.2,dt);
   }
 }
 function wildlifeTick() {
   for (let a of wildlife) {
-    let { o, x, z, i, kind, limbs, tail, trunk, wing } = a,
+    let { o, x, z, i, kind, limbs, tail, wing } = a,
       d = dist(a, p);
     o.visible = d < 66;
     if (!o.visible) continue;
     let fear = clamp(1 - d / 10, 0, 1),
-      t = time * (kind === "elephant" ? 0.21 : 0.55) + i * 2.44;
+      t = time * .55 + i * 2.44;
     let X = x + sin(t) * 2.85 + (x - p.x) * fear,
       Z = z + cos(t) * 2.85 + (z - p.z) * fear,
       Y = height(X, Z);
@@ -2340,9 +2361,9 @@ function wildlifeTick() {
       (l, k) =>
         (l.rotation.x =
           sin(t * 10 + (k === 0 || k === 3 ? PI : 0)) *
-          (kind === "elephant" ? 0.19 : 0.45)),
+          0.45),
     );
-    if (trunk) trunk.rotation.x = 0.31 * sin(t * 5) - 0.39 * fear;
+
     if (tail)
       tail.rotation.x =
         kind === "peacock"
@@ -2614,8 +2635,8 @@ function neighbors() {
     ["Kavitha",0x37594f,720,36,641,36,"We sell flowers along the south arcade. Both end streets lead back to the royal road."],
     ["Ramu",0x99432b,720,-36,641,-36,"You can ride around the palace on either side. Both roads meet beyond its walls."],
     ...settlements.flatMap(a=>[
-      [a.first,[0xe88621,0x99432b,0x7b2943,0x934815,0x37594f,0x863828,0xe88621][a.id-33],a.x,a.z-2.6,a.x+14,a.z-6,a.tale,a],
-      [a.second,[0x22666a,0x37594f,0x717429,0x863828,0x794028,0x22666a,0x965e27][a.id-33],a.x-13,a.z+6,a.x+12,a.z+5,a.news,a],
+      [a.first,[0xe88621,0x99432b,0x7b2943,0x934815,0x37594f,0x863828,0xe88621][a.id-33] ?? 0x37594f,a.x,a.z-2.6,a.x+14,a.z-6,a.tale,a],
+      [a.second,[0x22666a,0x37594f,0x717429,0x863828,0x794028,0x22666a,0x965e27][a.id-33] ?? 0x934815,a.x-13,a.z+6,a.x+12,a.z+5,a.news,a],
     ]),
   ]) {
     let o = person(color);
@@ -2643,6 +2664,7 @@ function markTown({x,z,name}) {
 function directory(back) {
   panel("Village roads","<p>Choose a route to follow. Reach the village centre to unlock caravan travel.</p>",null);
   for(const t of settlements) button(t.name+" · "+t.trade+" · "+Math.round(dist(p,t))+" m",()=>markTown(t));
+  button("Veer’s home · Rest",()=>markTown({x:-27.75,z:homeZ()+2.85,name:"Veer’s home"}));
   button("Back",back);
 }
 function greet(a) {
@@ -2843,10 +2865,34 @@ function community(dt) {
       },
     ];
 }
+function clockText() {
+  const minutes = Math.floor((time + (p.clockOffset || 0) + 240) * 3) % 1440;
+  return [Math.floor(minutes/60), minutes%60].map(n=>String(n).padStart(2,"0")).join(":");
+}
+function homeZ(){ return villages.find(v => v.x === -29 && v.z < 0).z; }
+// Waiting advances the sky without fast-forwarding combat or quest timers.
+function restUntil(target) {
+  const wait = (target + 480 - (time+(p.clockOffset||0))%480)%480;
+  p.clockOffset = (p.clockOffset||0) + (wait || 480);
+  p.hp = stamina = 100;
+}
+function restAtHome() {
+  panel("Veer’s home", "<p>" + clockText() + " · " + weather + "</p><p>Rest on the woven mat to recover health and stamina. Your journey will be saved when you wake.</p>", null);
+  for (const [name,hour] of [["Dawn",6],["Noon",12],["Evening",18],["Night",22]]) {
+    button(name+" · "+hour+":00",()=>{
+      restUntil((hour*20+240)%480);
+      save();
+      close();
+      say(name+" · Fully rested");
+    });
+  }
+  button("Leave",close);
+}
 function weatherTick(h, swim, sail) {
-  let cycle = (time * 2 * PI) / 480,
+  const solar = time + (p.clockOffset || 0);
+  let cycle = (solar * 2 * PI) / 480,
     day = cos(cycle),
-    storm = 0.5 + 0.5 * sin(time * 0.038 - 1.43);
+    storm = 0.5 + 0.5 * sin(solar * 0.038 - 1.43);
   rainfall = clamp((storm - 0.5) * 2, 0, 1);
   cloud = clamp((storm - 0.16) * 1.6, 0, 1);
   night = clamp((0.18 - day) * 2.4, 0, 1);
@@ -3522,7 +3568,7 @@ function attack() {
   let range = [44, 3.1, 4.5][weapon];
   let candidate = findTarget(range);
   function impact(a, crit = false) {
-    if (!a?.o.visible) return;
+    if (!a?.o.visible || (a.isPred && a.hp <= 0)) return;
     const dmg = (firedWith === 2 ? 2 : 1) * (crit ? 2 : 1);
     hitShake = crit ? 1.1 : firedWith === 2 ? 0.9 : 0.6;
     hitFlash = crit ? 0.36 : 0.26;
@@ -3546,13 +3592,13 @@ function attack() {
       const kx = a.x - p.x,
         kz = a.z - p.z,
         kl = max(0.01, hypot(kx, kz));
-      if (!blocked(a.x + (kx / kl) * 0.7, a.z + (kz / kl) * 0.7, 0.55)) {
-        a.x += (kx / kl) * 0.7;
-        a.z += (kz / kl) * 0.7;
-      }
+      a.kx = kx / kl * 4;
+      a.kz = kz / kl * 4;
+      a.windup = 0;
+      a.pace = 0;
       if (a.hp <= 0) {
         a.fallStart = time;
-        a.fallUntil = time + 0.55;
+        a.fallUntil = time + 0.85;
         a.respawn = time + 90;
         p.silver += 25;
         honor(5, a.kind === "tiger" ? "Forest hunters" : "Savanna watch");
@@ -4192,7 +4238,7 @@ function menu() {
 const keyRow=(key,label)=>'<span><kbd>'+key+'</kbd> '+label+'</span>';
 function controls(back) {
   const sections=[
-    ["Explore",[["W A S D","Move"],["Shift","Sprint or gallop"],["C","Walk"],["Space","Jump or skip scene"],["Ctrl","Crouch"],["E","Talk, interact or mount"],["H","Call horse"],["W S / A D","Boat speed / turn"]]],
+    ["Explore",[["W A S D","Move"],["Shift","Sprint or gallop"],["C","Walk"],["Space","Jump or skip scene"],["Ctrl","Crouch"],["E","Talk, interact or mount"],["H","Call horse"],["E at home","Rest until dawn, noon, evening or night"],["W S / A D","Boat speed / turn"]]],
     ["Bow & combat",[["1 2 3","Bow, talwar, spear"],["Right mouse","Hold to aim"],["Z","Toggle aim"],["Left mouse / F","Fire or attack"],["R","Refill arrows"],["X / B","Hold to block"],["G","Dodge"],["Q","Hold for equipment"]]],
     ["Menus & camera",[["M","World map"],["J","Mission journal"],["Tab / I","Satchel"],["Mouse / ↑ ↓ ← →","Look and aim"],["V","Change camera"],["P","Photo mode"],["K","Controls"],["Esc","Pause or go back"]]],
   ];
@@ -5535,9 +5581,9 @@ function mount() {
     const gait =
       stride < 0.05
         ? "idle"
-        : keys.c
+        : abs(horseSpeed) < 4
           ? "walk"
-          : keys.shift && !p.tired
+          : abs(horseSpeed) > 10
             ? "run"
             : "trot";
     horse.animate(
@@ -5811,7 +5857,7 @@ for (let a of camps.slice(8)) {
   else if (a.id === 21) a.h = max(wild(a.x, a.z), 2.8);
   else if (a.id === 24) a.h = max(min(wild(a.x, a.z), 6.2), 4.0);
   else if (a.id === 39 || (a.id >= 25 && a.id <= 28)) a.h = 5.2;
-  else if (a.id >= 33) a.h = plateau(a.x,a.z);
+  else if (a.id >= 33 && a.id < 40) a.h = plateau(a.x,a.z);
   else a.h = max(wild(a.x, a.z), a.id === 8 ? 23 : 4);
 }
 function plateau(x,z) {
@@ -6212,41 +6258,8 @@ function world() {
     for (let s of [-1, 1]) ball(o, hair, s * 0.39, 0, 0, 0.88, 0.054, 0.22);
     ball(o, hair, 0, 0, 0, 0.16, 0.16, 0.6);
   }
-  for (let i = 0; i < 4; i++) {
-    let o = group();
-    deer.push(o);
-    ball(o, 0xa3612d, 0, 0.77, 0, 0.4, 0.47, 1.02);
-    ball(o, 0xb57640, 0, 1, 0.39, 0.26, 0.69, 0.29).rotation.x = 0.4;
-    ball(o, brown, 0, 1.29, 0.58, 0.23, 0.26, 0.42);
-    for (let s of [-1, 1]) {
-      ball(o, brown, s * 0.13, 1.44, 0.52, 0.11, 0.26, 0.087).rotation.z =
-        -s * 0.58;
-      o.hooves ??= [];
-      for (let r of [-1, 1]) {
-        let hip = group(o, 0.12 * r, 0.7, 0.32 * s);
-        o.hooves.push(hip);
-        form(hip, brown, [
-          [0, 0.027, 0.035],
-          [0.32, 0.024, 0.032],
-          [0.38, 0.04, 0.044],
-          [0.63, 0.068, 0.092],
-          [0.8, 0.07, 0.1],
-        ]).position.y = -0.7;
-      }
-      for (let k = 0; k < 7; k++)
-        ball(
-          o,
-          cream,
-          s * 0.181,
-          0.83 + 0.03 * sin(k),
-          0.27 - 0.085 * k,
-          0.03,
-          0.036,
-          0.038,
-        );
-      ball(o, hair, 0.093 * s, 1.33, 0.62, 0.026, 0.03, 0.034);
-    }
-  }
+  for(const [x,z] of [[8,10],[419,722],[1120,1062],[950,-916],[1214,1508],[540,-937]])
+    for(let i=0;i<4;i++) addGrazer(false,x+3*i,z+2*sin(i),i);
   const dropMat = new T.MeshBasicMaterial({
     color: 0xeef9fb,
     transparent: true,
@@ -6306,6 +6319,15 @@ function world() {
       if (gL > dL + 0.2) box(hGrp, wallC, (dL + gL) * 0.5, 1.25, frontZ, gL - dL, 2.75, 0.26);
       if (dR > gR + 0.2) box(hGrp, wallC, (gR + dR) * 0.5, 1.25, frontZ, dR - gR, 2.75, 0.26);
       box(hGrp, 0x3b2214, doorOff, 2.4, frontZ, 1.85, 0.35, 0.3);
+      if (doorOff) {
+        // Indigo lintel with a beaten brass sun marks the family home.
+        box(hGrp,0x174354,doorOff,2.4,frontZ+.16,1.78,.31,.05);
+        for(const side of [-1,1]){
+          box(hGrp,gold,doorOff,2.4+side*.123,frontZ+.19,1.74,.022,.02);
+          box(hGrp,0x174354,doorOff+side*.96,1.86,frontZ+.16,.18,1.33,.045);
+        }
+        ball(hGrp,gold,doorOff,2.4,frontZ+.21,.21,.21,.072);
+      }
       // Furnished interior: woven mat, low teak cot/table, clay pots, cushion & warm brass lamp!
       const woven = new T.MeshStandardMaterial({color:0xc58c41, map:getWeave(), roughness:.94});
       const mat = box(scene,woven,x-.9,y+.21,z+s*.65,1.9,.05,1.2);
@@ -7595,7 +7617,7 @@ function world() {
     getNight: () => night,
     getCloud: () => cloud,
     getRain: () => rainfall,
-    setTimeOfDay: (target) => { time = Math.floor(time / 480) * 480 + target; },
+    setTimeOfDay: restUntil,
     getKeys: () => keys,
     isActive: () => active,
     triggerEnding: () => menu(),
@@ -7613,7 +7635,7 @@ function world() {
     T, scene, group, floor, height, dist, say, panel, button, close, save,
     honor, chime, tone, person,
     takePhoto,
-    homeZ: villages.find(v => v.x === -29 && v.z < 0).z,
+    homeZ: homeZ(),
     getYaw: () => yaw,
     clearInput,
     freeze() {
@@ -8104,6 +8126,8 @@ function start(resume, demo = false) {
   p.story = validateStory(p.story);
   yaw = p.yaw ?? -PI / 2;
   time = p.time || 0;
+  p.energy = 100;
+  p.tired = false;
   pin = null;
   pitch = 0.26;
   pin = p.pin || null;
@@ -8145,6 +8169,7 @@ function start(resume, demo = false) {
         }
       }
   }
+  predators.forEach(resetCat);
   for (let m of marks) m.o.visible = p.jobs[1]!==1 || !p.hits.includes(m.id);
   for (let f of foes) {
     f.o.visible = !p.defeated.includes(f.id);
@@ -8421,19 +8446,7 @@ function loop(now) {
     o.children[0].rotation.z = 0.44 * sin(time * 5 + i);
     o.children[1].rotation.z = -o.children[0].rotation.z;
   });
-  deer.forEach((o, i) => {
-    let u = time * 0.41 + i * 1.8;
-    o.position.x = 8 + i * 3 + sin(u) * 3;
-    o.position.z = 10 + cos(u) * 3;
-    o.position.y =
-      height(o.position.x, o.position.z) + 0.083 * abs(sin(time * 6));
-    o.rotation.y = u + PI / 2;
-    o.hooves.forEach(
-      (leg, k) =>
-        (leg.rotation.x =
-          0.3 * sin(time * 6 + i) * (k === 1 || k === 2 ? -1 : 1)),
-    );
-  });
+  herdTick(dt);
   foam.forEach((o, i) => {
     const v = ((i * 0.13 + time * 0.85) % 1);
     const u = ((i * 0.37) % 1) - 0.5;
@@ -8475,7 +8488,7 @@ function loop(now) {
     b = (keys.d || 0) - (keys.a || 0),
     moving = a || b,
     dir = yaw + atan2(b, a),
-    fast = keys.shift && (ride || stamina > 2) && (!ride || !p.tired) && !blocking;
+    fast = keys.shift && (ride || stamina > 2) && !blocking;
   if (swim) {
     stamina = clamp(stamina + dt * (moving && fast ? -14 : 7), 0, 100);
   }
@@ -8507,17 +8520,12 @@ function loop(now) {
                 : 4;
   let v = dt * speed * targetSpd;
   if (ride) {
-    horseSpeed += ((moving ? targetSpd : 0) - horseSpeed) * min(1, dt * 7);
-    v = dt * horseSpeed;
-    p.energy = clamp(
-      p.energy + dt * (moving && fast ? (p.saddle ? -6 : -12) : 6),
-      0,
-      100,
-    );
-    if (p.energy === 0) p.tired = true;
-    if (p.energy > 25) p.tired = false;
+    const desired = a > 0 ? targetSpd : a < 0 ? -3 : 0;
+    const braking = desired * horseSpeed <= 0 || abs(desired) < abs(horseSpeed);
+    const change = dt * (p.saddle ? 1.2 : 1) * (braking ? 16 : desired < 0 ? 5 : 11);
+    horseSpeed += clamp(desired - horseSpeed, -change, change);
   } else {
-    horseSpeed *= max(0, 1 - dt * 10);
+    horseSpeed = 0;
   }
   function valid(x, z) {
     if (p.vault)
@@ -8533,8 +8541,9 @@ function loop(now) {
       x > -1999 && x < 2799 &&
       abs(z) < 1999 &&
       (!sail || y < -0.22) &&
-      (!ride || y >= -0.3) &&
+      (!ride || (y >= -0.3 && abs(y-floor(p.x,p.z)) < .28)) &&
       !(abs(x - 37) < 6.45 && abs(abs(z) - 2.4) < 0.35) &&
+      (sail || herdClear(x,z,ride?.55:.3) || !herdClear(p.x,p.z,ride?.55:.3)) &&
       !blocked(x, z, ride ? 0.58 : sail ? 0.72 : 0.34)
     );
   }
@@ -8583,9 +8592,10 @@ function loop(now) {
     // True forward-only horseback steering — ZERO sideways crab-sliding!
     if (b) {
       // Smoothly turn the horse's nose on A/D and lean gently into the turn
-      horseTurnVel += (-b * (a < 0 ? -1.85 : 2.3) - horseTurnVel) * min(1, dt * 9);
+      horseTurnVel += (-b * (horseSpeed < -.1 ? -1.85 : 2.3 - .055 * horseSpeed) - horseTurnVel) * min(1, dt * 9);
       hero.rotation.y += horseTurnVel * dt;
-      horseBank += (clamp(-b * 0.1, -0.12, 0.12) - horseBank) * min(1, dt * 8);
+      yaw -= horseTurnVel * dt;
+      horseBank += (clamp(-b * horseSpeed * .008, -0.12, 0.12) - horseBank) * min(1, dt * 8);
     } else if (a > 0) {
       // Follow camera heading smoothly when riding straight forward (W only)
       horseTurnVel *= max(0, 1 - dt * 10);
@@ -8597,8 +8607,7 @@ function loop(now) {
       horseTurnVel *= max(0, 1 - dt * 10);
       horseBank *= max(0, 1 - dt * 8);
     }
-    const moveDir = a < 0 ? -1 : 1;
-    const hMove = a ? v * moveDir : 0;
+    const hMove = horseSpeed * dt;
     if (abs(hMove) > 0.0005) {
       const heading = PI - hero.rotation.y;
       const dxH = hMove * sin(heading), dzH = -hMove * cos(heading);
@@ -8620,6 +8629,8 @@ function loop(now) {
   }
   if(!ride && !sail && !swim && (aiming || time<attackUntil) && !cut) hero.rotation.y=PI-yaw;
   v = hypot(p.x - ox, p.z - oz);
+  if (ride && dt > 0 && v < abs(horseSpeed)*dt*.85)
+    horseSpeed = Math.sign(horseSpeed)*v/dt;
   let y = floor(p.x, p.z),
     h = sail
       ? 0.46 + 0.065 * sin(time * 2)
@@ -8633,12 +8644,8 @@ function loop(now) {
   boat.position.set(p.boat.x, 0.065 * sin(time * 2), p.boat.z);
   if (ride) {
     horse.rotation.y = hero.rotation.y;
-    const hSlope = clamp(
-      (floor(p.x + 0.85 * sin(horse.rotation.y), p.z + 0.85 * cos(horse.rotation.y)) -
-       floor(p.x - 0.85 * sin(horse.rotation.y), p.z - 0.85 * cos(horse.rotation.y))) / 1.7,
-      -0.32, 0.32
-    );
-    horse.rotation.x = -hSlope * 0.72;
+    // animalRig already fits the hooves to the slope.
+    horse.rotation.order = "YXZ";
     horse.rotation.z = horseBank;
   } else {
     horse.rotation.x *= max(0, 1 - dt * 6);
@@ -8698,7 +8705,7 @@ function loop(now) {
   // Keep custom embroidered cape colors radiant instead of overwriting with flat solid tint
   if (!hero.cape.material.emissiveMap) hero.cape.material.color.set(p.tint);
   if (hero.scabbardMat) hero.scabbardMat.color.set(p.tint).multiplyScalar(0.29);
-  horse.pose(ride && v > 0.0001 ? speed : 0);
+  horse.pose(ride ? abs(horseSpeed) : 0);
   if (ride) {
     // Lock protagonist EXACTLY onto the horse's tilted saddle anchor (zero sideways slip!)
     horse.updateMatrixWorld(true);
@@ -8798,6 +8805,8 @@ function loop(now) {
   }
   expansion?.tick(dt);
   storyEngine?.tick(dt);
+  if (!cut && p.mode==="foot" && abs(p.x+29)<2.34 && abs(p.z-homeZ())<1.95 &&
+      (!focus || /mount horse/i.test(focus[0]))) focus=["Rest at home",restAtHome];
   if ($("bounty")) {
     const bVal = p.bounty || 0;
     $("bounty").hidden = bVal <= 0;
@@ -8826,7 +8835,8 @@ function loop(now) {
   }
   $("hint").textContent = focus ? "E   ·   " + focus[0] : "";
   showKeys(ride,sail,swim);
-  if(ride||swim||wading)$("kit").textContent+=" · "+(ride?"Horse "+Math.ceil(p.energy):"Stamina "+Math.ceil(stamina))+"%";
+  if (ride) $("kit").textContent += " · " + Math.round(abs(horseSpeed)*3.6) + " km/h";
+  else if (swim||wading) $("kit").textContent += " · Stamina " + Math.ceil(stamina) + "%";
   weatherTick(h, swim, sail);
   let eyeY = swim ? max(1.05, h + 1.85) : h + (keys.control ? 0.99 : 1.42);
   eyeSmooth =
@@ -9238,7 +9248,7 @@ function toolsTick(dt, now) {
     }
   }
   $("meter").textContent =
-    (prefs.fps ? fps + " FPS   ·   " + weather + "   ·   " : "") +
+    clockText() + " · " + weather + " · " + (prefs.fps ? fps + " FPS · " : "") +
     (document.pointerLockElement ? "Mouse captured" : "Click to capture mouse");
 }
 onresize = resize;

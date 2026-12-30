@@ -966,7 +966,7 @@ export function createExpansion(api) {
   function campsiteMenu() {
     panel("Roadside Campsite", "<p>Rest by the fire to restore vitality and stamina, or wait until another hour.</p>", null);
     const p = getP();
-    for (let [lbl, t] of [["Rest until Dawn", 120], ["Rest until Noon", 0], ["Rest until Dusk", 360], ["Rest until Night", 240]]) {
+    for (let [lbl, t] of [["Rest until Dawn", 360], ["Rest until Noon", 0], ["Rest until Dusk", 120], ["Rest until Night", 240]]) {
       button(lbl, () => {
         p.hp = 100; p.energy = 100; setTimeOfDay(t);
         say("Rested · Vitality & stamina restored"); save(); close();

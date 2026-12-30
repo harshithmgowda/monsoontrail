@@ -8,6 +8,11 @@ export const settlements = [
   [2480,0,"Santepura","Indira","Basava","Cloth market","A trader brought indigo through the rain. His whole caravan arrived with blue feet.","I trade two lengths of cotton for a jar of ghee. Three if the roads flood."],
   [2270,340,"Hasiru","Uma","Gowda","Millet fields","We leave the outside rows for the birds. They find the worms before we do.","The elephants follow the tree line. I wait for the last calf before I take the cart out."],
   [500,0,"Honnegrove","Tara","Muthu","Forest apiary","Listen for the bees before you gather honey. When the pitch rises, put down the basket.","The road forks beyond the palace. Ask the stonecutters at Hampi which tools they carry."],
+  [460,740,"Kumbara","Padma","Ravi","Clay kilns","My mother marks the pots with a crescent. Look for it when you buy water at High Pass.","Take the south track for High Pass. I bring back red clay from the bend."],
+  [1170,1080,"Neelapura","Leela","Hari","Indigo yard","The yarn comes out green. Only the air can turn it blue.","Our cloth leaves by the east road. The palace buys whole bolts before the rains."],
+  [1170,1480,"Ragihalli","Sarasu","Somu","Finger millet","A good head of ragi curls like a sleeping hand.","Follow the north road for the dye yards. You will smell them before you see them."],
+  [920,-950,"Jenumane","Nila","Mani","Wild honey","When the hill flowers open, the honey turns almost white.","Take wax to the potters in the west. They use it to seal the jars."],
+  [580,-950,"Mannuru","Radha","Deva","Water jars","We bury the water jars up to their necks to keep the water cool.","The honey sellers are due from the east. My children have been watching the road all day."],
 ].map(([x,z,name,first,second,trade,tale,news],i)=>({x,z,name,first,second,trade,tale,news,id:33+i}));
 
 // Shared junctions are deliberately split for the route planner.
@@ -23,6 +28,10 @@ road([1880,0],[1880,340]);
 road([2270,0],[2270,340]);
 road([1270,170],[1270,480],[1540,480]);
 road([1880,480],[1880,760],[1800,900]);
+road([220,450],[220,740],[460,740],[910,740],[910,1080],[1170,1080],[1800,1080],[1800,900]);
+road([460,740],[460,1340],[460,1480],[1170,1480],[1170,1080]);
+road([580,-710],[580,-950],[920,-950],[920,-420]);
+road([920,-950],[1500,-950],[1500,-1230]);
 road([360,0],[500,0],[632,0],[680,0]);
 
 export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist,houseWindows,lamps,weave}){
@@ -123,6 +132,30 @@ export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist
       home(-11-j*9,14,index+j+1);
       if(index!==1) home(11+j*9,14,index+j+2);
     }
+    // A paved market crossing with inlaid borders and shaded pottery stalls.
+    if(town.id>=40){
+      for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
+        const rim=Math.max(Math.abs(i),Math.abs(j))===4;
+        part("stone",i*1.37,-.063,j*1.37,1.35,.17,1.35,rim?0x95664c:[0xc5a886,0xc4ab8f,0xb19678][Math.abs(i+7*j)%3]);
+      }
+      for(const side of [-1,1]){
+        for(let i=5;i<=21;i++){
+          for(const edge of [-1,1]){
+            part("stone",edge*3.6,.006,side*i*1.36,.28,.044,1.32,0xa7875e);
+            part("stone",side*i*1.36,.006,edge*3.6,1.32,.044,.28,0xa7875e);
+          }
+        }
+        for(const x of [10,19,28]){
+          const z=side*8;
+          part("wood",x,.55,z,3.4,1,1.2,timber);
+          solid(x,z,1.7,.6,1.2);
+          part("shade",x,.036,z,5,1,3,0xffffff);
+          for(const s of [-1,1])part("wood",x+s*1.57,1.35,z,.1,2.7,.1,timber);
+          part("cloth",x,2.65,z,3.86,.12,2.35,silk[(index+x)%5],0,0,-side*.16);
+          for(let j=-2;j<=2;j++)part("jar",x+j*.57,1.31,z,.49,.56,.49,j%2?0xb65932:0xe6aa57);
+        }
+      }
+    }
     // Verge gardens, low stone edging and oil lamps leave both road axes open.
     for(const side of [-1,1]){
       for(const sign of [-1,1]){
@@ -204,17 +237,18 @@ export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist
         part('stone',x,4.9,-11,6,.48,3,stone);
       }
     }else{
+      const craft=3+(index-3)%4;
       for(let i=0;i<6;i++)for(let j=0;j<5;j++){
         const x=-11-i*3.6,z=-11-j*3.6;
-        if(index===3){
+        if(craft===3){
           part('jar',x,.57,z,1,1.22,1,0xd57441);
           part('column',x,1.12,z,.65,.2,.65,0xaf6838);
           solid(x,z,.48,.48,1.25);
-        }else if(index===4){
+        }else if(craft===4){
           part('wood',x,1.3,z,.12,2.6,.12,timber);
           part('cloth',x+1.6,1.64,z,3.15,1.92,.07,silk[(i+j)%5]);
           solid(x+1.6,z,1.66,.08,2.6);
-        }else if(index===5){
+        }else if(craft===5){
           for(let k=0;k<8;k++)part('fruit',x+k*.42,.47,z,.45,1.2,.55,0xbab648);
         }else{
           part('wood',x,.68,z,.94,1.44,.94,0xd7984f);
