@@ -1,17 +1,8 @@
-import tree from "../field/island_tree_02.pack";
-import flowers from "../field/periwinkle_plant.pack";
-import grass from "../field/grass_medium_01.pack";
-import stone from "../field/rock_moss_set_02.pack";
-import stump from "../field/tree_stump_01.pack";
-import basket from "../field/wicker_basket_01.pack";
-import fruit from "../field/bananas.pack";
-import pot from "../field/brass_pot_01.pack";
-
 // Poly Haven CC0, see preview/credits.txt. Keep quantized source vertices intact.
 // The instance transforms include the glTF decoder scale and pivot.
 const models=[];
-export async function loadScenery(T,loader){
-  await Promise.all([tree,flowers,grass,stone,stump,basket,fruit,pot].map(async(bytes,id)=>{
+export async function loadScenery(T,loader,files){
+  await Promise.all(files.map(async(bytes,id)=>{
     const root=(await loader.parseAsync(bytes.buffer,"")).scene;
     root.updateMatrixWorld();
     const parts=models[id]=[];
@@ -37,6 +28,9 @@ export function placeScenery(T,scene,height,settlements,blocked,obstacles){
   function zone(x,z,roadAxis){
     const group=new T.Group(), batches=new Map();
     group.position.set(x,0,z);
+    group.updateMatrix();
+    group.visible=false;
+    group.matrixAutoUpdate=false;
     scene.add(group);zones.push(group);
     let seed=913+Math.abs(x*137+z*17);
     const rnd=()=> (seed=seed*16807%2147483647)/2147483647;
@@ -105,8 +99,11 @@ export function placeScenery(T,scene,height,settlements,blocked,obstacles){
       mesh.receiveShadow=true;
       mesh.userData.detail=id===1||id===2;
       mesh.userData.range=id===0?100:id===2||id===1?32:48;
+      mesh.matrixAutoUpdate=false;
+      mesh.updateMatrix();
       group.add(mesh);
     }
+    group.updateMatrixWorld(true);
   }
   zone(-21,0);
   for(const t of settlements)zone(t.x,t.z,t.id>=45?undefined:null);
@@ -114,7 +111,10 @@ export function placeScenery(T,scene,height,settlements,blocked,obstacles){
     zone(x,z,"north");
   for(const [x,z] of [[620,1480],[960,1480],[1060,-950],[1350,-950],[1330,1080],[1650,1080]])
     zone(x,z,"east");
+  let lastX=Infinity,lastZ=Infinity,lastQ=-1,lastV=null;
   return (p,quality)=>{
+    if(Math.hypot(p.x-lastX,p.z-lastZ)<1 && quality===lastQ && !!p.vault===lastV)return;
+    lastX=p.x;lastZ=p.z;lastQ=quality;lastV=!!p.vault;
     for(const g of zones){
       const d=Math.hypot(g.position.x-p.x,g.position.z-p.z);
       g.visible=!p.vault&&d<155;

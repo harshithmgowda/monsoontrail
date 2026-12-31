@@ -1,4 +1,5 @@
 import {createVoices} from "./systems/voices.js";
+import {loadPack,yieldFrame,takeText,takeDataURL,takeBytes} from "./systems/assets.js";
 import {settlements, eastRoads, buildDistricts} from "./systems/karnataka.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -49,17 +50,16 @@ function setLoad(pct, text) {
     setTimeout(dismissLoader, waitMs);
   }
 }
-function present() {
-  if (prefs.grade !== 2 || largeFrame) return renderer.render(scene, cam);
-  if (!pipeline) {
-    pipeline = new EffectComposer(renderer);
-    for (let rt of [pipeline.renderTarget1, pipeline.renderTarget2]) {
-      rt.depthTexture = new T.DepthTexture(rt.width, rt.height);
-    }
-    pipeline.addPass(new RenderPass(scene, cam));
-    // Screen-Space Ambient Occlusion (SSAO) + Ray-Marched Contact Shadows (SSCS) + Screen-Space Reflections (SSR) + 1-Bounce GI tint.
-    // Honest WebGL2 approximation — NOT native hardware RTX ray tracing.
-    contactPass = new ShaderPass({
+function initPipeline() {
+  if (pipeline) return;
+  pipeline = new EffectComposer(renderer);
+  for (let rt of [pipeline.renderTarget1, pipeline.renderTarget2]) {
+    rt.depthTexture = new T.DepthTexture(rt.width, rt.height);
+  }
+  pipeline.addPass(new RenderPass(scene, cam));
+  // Screen-Space Ambient Occlusion (SSAO) + Ray-Marched Contact Shadows (SSCS) + Screen-Space Reflections (SSR) + 1-Bounce GI tint.
+  // Honest WebGL2 approximation — NOT native hardware RTX ray tracing.
+  contactPass = new ShaderPass({
       uniforms: {
         tDiffuse: { value: null },
         zTex: { value: null },
@@ -219,7 +219,10 @@ function present() {
         }`,
     });
     pipeline.addPass(sharpPass);
-  }
+}
+function present() {
+  if (prefs.grade !== 2 || largeFrame) return renderer.render(scene, cam);
+  if (!pipeline) initPipeline();
   cam.updateMatrixWorld();
   contactPass.uniforms.viewUp.value.set(0,1,0).transformDirection(cam.matrixWorldInverse);
   let buf = pipeline.readBuffer;
@@ -245,29 +248,6 @@ function present() {
 }
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { Water } from "three/examples/jsm/objects/Water.js";
-import rockGLB from "./field/rock_moss_set_01.pack";
-import treeGLB from "./field/island_tree_01.pack";
-import fernGLB from "./field/fern_02.pack";
-import hdr from "./field/sky.hdr";
-import humusURL from "./field/opt/forest_ground_04-Diffuse.webp";
-import humusNor from "./field/opt/forest_ground_04-nor_gl.webp";
-import humusARM from "./field/opt/forest_ground_04-arm.webp";
-import mudURL from "./field/opt/brown_mud_leaves_01-Diffuse.webp";
-import mudNor from "./field/opt/brown_mud_leaves_01-nor_gl.webp";
-import mudARM from "./field/opt/brown_mud_leaves_01-arm.webp";
-import leafAtlasURL from "./field/opt/leaf_atlas.webp";
-import roofDiffURL from "./field/opt/roof_diff.webp";
-import roofNorURL from "./field/opt/roof_nor.webp";
-import roofRoughURL from "./field/opt/roof_rough.webp";
-import plasterDiffURL from "./field/opt/plaster_diff.webp";
-import plasterNorURL from "./field/opt/plaster_nor.webp";
-import plasterRoughURL from "./field/opt/plaster_rough.webp";
-import stoneDiffURL from "./field/opt/stone_diff.webp";
-import stoneNorURL from "./field/opt/stone_nor.webp";
-import stoneRoughURL from "./field/opt/stone_rough.webp";
-import woodDiffURL from "./field/opt/wood_diff.webp";
-import woodNorURL from "./field/opt/wood_nor.webp";
-import woodRoughURL from "./field/opt/wood_rough.webp";
 const scanned = [],
   realPlots = [],
   materials = [],
@@ -282,6 +262,32 @@ import {loadScenery,placeScenery} from "./systems/scenery.js";
 import {festivalRoads} from "./systems/market.js";
 let updateScenery=()=>{},updateFestival=()=>{};
 async function landscape() {
+  const humusURL = takeDataURL("field/opt/forest_ground_04-Diffuse.webp");
+  const humusNor = takeDataURL("field/opt/forest_ground_04-nor_gl.webp");
+  const humusARM = takeDataURL("field/opt/forest_ground_04-arm.webp");
+  const mudURL = takeDataURL("field/opt/brown_mud_leaves_01-Diffuse.webp");
+  const mudNor = takeDataURL("field/opt/brown_mud_leaves_01-nor_gl.webp");
+  const mudARM = takeDataURL("field/opt/brown_mud_leaves_01-arm.webp");
+  const leafAtlasURL = takeDataURL("field/opt/leaf_atlas.webp");
+  const roofDiffURL = takeDataURL("field/opt/roof_diff.webp");
+  const roofNorURL = takeDataURL("field/opt/roof_nor.webp");
+  const roofRoughURL = takeDataURL("field/opt/roof_rough.webp");
+  const plasterDiffURL = takeDataURL("field/opt/plaster_diff.webp");
+  const plasterNorURL = takeDataURL("field/opt/plaster_nor.webp");
+  const plasterRoughURL = takeDataURL("field/opt/plaster_rough.webp");
+  const stoneDiffURL = takeDataURL("field/opt/stone_diff.webp");
+  const stoneNorURL = takeDataURL("field/opt/stone_nor.webp");
+  const stoneRoughURL = takeDataURL("field/opt/stone_rough.webp");
+  const woodDiffURL = takeDataURL("field/opt/wood_diff.webp");
+  const woodNorURL = takeDataURL("field/opt/wood_nor.webp");
+  const woodRoughURL = takeDataURL("field/opt/wood_rough.webp");
+  const cliffDiff = takeDataURL("field/opt/cliff-Diffuse.webp");
+  const cliffNor = takeDataURL("field/opt/cliff-nor_gl.webp");
+  const cliffArm = takeDataURL("field/opt/cliff-arm.webp");
+  const hdr = takeBytes("field/sky.hdr");
+  const rockGLB = takeBytes("field/rock_moss_set_01.pack");
+  const fernGLB = takeBytes("field/fern_02.pack");
+  const treeGLB = takeBytes("field/island_tree_01.pack");
   const loadPBR = async (urls, rx, ry) => {
     const out = await Promise.all(
       urls.map(async (u, i) => {
@@ -519,6 +525,8 @@ function fieldwork() {
     inst.computeBoundingSphere();
     inst.receiveShadow = true;
     inst.castShadow = id !== 1;
+    inst.matrixAutoUpdate = false;
+    inst.updateMatrix();
     if (isTreeLeaf) inst.customDepthMaterial = new T.MeshDepthMaterial({
       depthPacking:T.RGBADepthPacking, map:leafTex, alphaTest:.48, side:T.DoubleSide
     });
@@ -644,26 +652,49 @@ function fieldwork() {
   cInst.computeBoundingSphere();
   cInst.receiveShadow = true;
   cInst.castShadow = false;
+  cInst.matrixAutoUpdate = false;
+  cInst.updateMatrix();
   scene.add(cInst);
+}
+const _nightWaterColor = new T.Color(0x041222);
+const _deepWaterColor = new T.Color(0x0b5356);
+function nearWater(x, z, far) {
+  if (x > 440 - far && x < 960 + far && z > 20 - far && z < 520 + far) return true;
+  // River winds along x = 37 + 52*sin(z*0.009) + 24*sin(z*0.016) (width <= 9m),
+  // coast along x = -40 - 108*sin(z*0.009) - 42*cos(z*0.023), islands have x < 0.
+  const zMin = z - far, zMax = z + far;
+  const steps = 6;
+  const span = (zMax - zMin) / steps;
+  for (let i = 0; i <= steps; i++) {
+    const zz = zMin + i * span;
+    const riverX = 37 + 52 * sin(zz * 0.009) + 24 * sin(zz * 0.016);
+    if (x < riverX + 16 + far) return true;
+    const coastX = -40 - 108 * sin(zz * 0.009) - 42 * cos(zz * 0.023);
+    if (x < coastX + 16 + far) return true;
+  }
+  return false;
 }
 function detailTick() {
   wetWind.value = time;
   scene.environmentIntensity = (0.56 - 0.26 * night) * (1 - 0.28 * cloud);
-  tidal.visible =
-    prefs.reflections !== false && abs(hero.position.y) < 14 && !p.vault;
-  water.visible = !tidal.visible && !p.vault;
-  tidal.material.uniforms.time.value = time * 0.42;
-  tidal.material.uniforms.size.value = 3.4;
-  tidal.material.uniforms.sunDirection.value
-    .copy(sun.position)
-    .sub(hero.position)
-    .normalize();
-  tidal.material.uniforms.sunColor.value
-    .copy(sun.color)
-    .multiplyScalar(clamp(1.85 - night * 1.25 - cloud * 0.65, 0.22, 1.95));
-  tidal.material.uniforms.waterColor.value
-    .set(0x0b5356)
-    .lerp(new T.Color(0x041222), night);
+  const canReflect = prefs.reflections !== false && abs(hero.position.y) < 14 && !p.vault;
+  const waterClose = nearWater(p.x, p.z, cam.far);
+  tidal.visible = canReflect && waterClose;
+  water.visible = !tidal.visible && !p.vault && waterClose;
+  if (tidal.visible) {
+    tidal.material.uniforms.time.value = time * 0.42;
+    tidal.material.uniforms.size.value = 3.4;
+    tidal.material.uniforms.sunDirection.value
+      .copy(sun.position)
+      .sub(hero.position)
+      .normalize();
+    tidal.material.uniforms.sunColor.value
+      .copy(sun.color)
+      .multiplyScalar(clamp(1.85 - night * 1.25 - cloud * 0.65, 0.22, 1.95));
+    tidal.material.uniforms.waterColor.value
+      .copy(_deepWaterColor)
+      .lerp(_nightWaterColor, night);
+  }
   for (let { inst, id, n } of realPlots) {
     let d =
       inst.boundingSphere.center.distanceTo(cam.position) -
@@ -675,15 +706,18 @@ function detailTick() {
   }
 }
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import arjun from "./field/arjun_smart.pack";
-import priya from "./field/priya_casual.pack";
-import daniel from "./field/daniel_formal.pack";
-import aisha from "./field/aisha_formal.pack";
 const portraits = [];
 const packed = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 async function heads() {
+  const keys = [
+    "field/arjun_smart.pack",
+    "field/priya_casual.pack",
+    "field/daniel_formal.pack",
+    "field/aisha_formal.pack",
+  ];
   await Promise.all(
-    [arjun, priya, daniel, aisha].map(async (bytes, i) => {
+    keys.map(async (key, i) => {
+      const bytes = takeBytes(key);
       let { scene: s } = await packed.parseAsync(bytes.buffer, "");
       s.traverse((o) => {
         if (o.isMesh) {
@@ -703,9 +737,6 @@ async function heads() {
 }
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import groundURL from "./earth.webp";
-import treeURL from "./plants.webp";
-import panorama from "./hills.webp";
 const tiles = [],
   forest = [],
   villages = [],
@@ -736,58 +767,61 @@ const tiles = [],
     [15,0,20,16],[20,16,20,29],[20,29,12,63],
     [81,48,76,24],[76,24,78.5,17],[78.5,17,78.5,0],[78.5,0,71,0],
   ];
+const pathSegments = paths.map(([a, b, c, f]) => ({
+  a, b, dx: c - a, dz: f - b, len2: (c - a) ** 2 + (f - b) ** 2,
+  left: Math.min(a, c), right: Math.max(a, c), top: Math.min(b, f), bottom: Math.max(b, f),
+}));
 function road(x, z) {
-  let d = 999;
-  for (let [a, b, c, f] of paths) {
-    let dx = c - a,
-      dz = f - b,
-      u = clamp(((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz), 0, 1);
-    d = min(d, Math.sqrt((x - a - u * dx) ** 2 + (z - b - u * dz) ** 2));
+  let d2 = 999 * 999;
+  for (let i = 0; i < pathSegments.length; i++) {
+    const s = pathSegments[i];
+    const ex = x < s.left ? s.left - x : x > s.right ? x - s.right : 0;
+    const ez = z < s.top ? s.top - z : z > s.bottom ? z - s.bottom : 0;
+    if (ex * ex + ez * ez >= d2) continue;
+    const u = clamp(((x - s.a) * s.dx + (z - s.b) * s.dz) / s.len2, 0, 1);
+    const rx = x - s.a - u * s.dx, rz = z - s.b - u * s.dz;
+    const dist2 = rx * rx + rz * rz;
+    if (dist2 < d2) d2 = dist2;
   }
-  return d;
+  return Math.sqrt(d2);
 }
-function sheets(url, rects) {
-  let list = rects.map(() => new T.Texture()),
-    img = new Image();
-  img.onload = () =>
-    rects.forEach(([x, y, w, h], i) => {
-      let t = list[i],
-        c = document.createElement("canvas");
-      c.width = 512;
-      c.height = 512;
-      c.getContext("2d").drawImage(
-        img,
-        x * img.width,
-        y * img.height,
-        w * img.width,
-        h * img.height,
-        0,
-        0,
-        512,
-        512,
-      );
-      t.image = c;
-      t.colorSpace = T.SRGBColorSpace;
-      t.wrapS = t.wrapT = T.RepeatWrapping;
-      t.anisotropy = 4;
-      t.needsUpdate = true;
-    });
-  img.src = url;
-  return list;
+function sheetsAsync(url, rects) {
+  const list = rects.map(() => new T.Texture());
+  return {
+    list,
+    ready: new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        rects.forEach(([x, y, w, h], i) => {
+          let t = list[i],
+            c = document.createElement("canvas");
+          c.width = 512;
+          c.height = 512;
+          c.getContext("2d").drawImage(
+            img,
+            x * img.width,
+            y * img.height,
+            w * img.width,
+            h * img.height,
+            0,
+            0,
+            512,
+            512,
+          );
+          t.image = c;
+          t.colorSpace = T.SRGBColorSpace;
+          t.wrapS = t.wrapT = T.RepeatWrapping;
+          t.anisotropy = 4;
+          t.needsUpdate = true;
+        });
+        resolve(list);
+      };
+      img.onerror = reject;
+      img.src = url;
+    }),
+  };
 }
-const [meadow, dirt, granite, linen] = sheets(groundURL, [
-  [0, 0, 0.496, 0.496],
-  [0.504, 0, 0.496, 0.496],
-  [0, 0.505, 0.496, 0.495],
-  [0.505, 0.505, 0.495, 0.495],
-]);
-const [crown, reed, fern] = sheets(treeURL, [
-  [0.455, 0, 0.545, 0.51],
-  [0, 0.54, 0.48, 0.46],
-  [0.48, 0.54, 0.52, 0.46],
-]);
-let horizon = new T.TextureLoader().load(panorama);
-horizon.wrapS = T.MirroredRepeatWrapping;
+let meadow, dirt, granite, linen, crown, reed, fern, horizon;
 const wetSurface = { value: 0 };
 function groundMat() {
   let m = new T.MeshStandardMaterial({
@@ -1075,6 +1109,8 @@ function scatter(fixed, block) {
       inst.receiveShadow = true;
       scene.add(inst);
       inst.castShadow = i < 2;
+      inst.matrixAutoUpdate = false;
+      inst.updateMatrix();
       inst.computeBoundingSphere();
       tiles.push({ inst, i });
     }
@@ -1357,14 +1393,20 @@ let chart,
   until = 0,
   weapon = EMPTY_HANDS,
   nextHit = 0;
-function terrainChart() {
-  let c = document.createElement("canvas");
-  c.width = 1000;
-  c.height = 680;
-  let a = c.getContext("2d");
-  const img = a.createImageData(1000, 680);
-  const d = img.data;
-  for (let j = 0; j < 680; j++) {
+let chartCanvas = null, chartCtx = null, chartImg = null, chartRow = 0;
+function terrainChartStep(maxRows = 680) {
+  if (chart) return chart;
+  if (!chartCanvas) {
+    chartCanvas = document.createElement("canvas");
+    chartCanvas.width = 1000;
+    chartCanvas.height = 680;
+    chartCtx = chartCanvas.getContext("2d");
+    chartImg = chartCtx.createImageData(1000, 680);
+    chartRow = 0;
+  }
+  const d = chartImg.data;
+  const end = Math.min(680, chartRow + maxRows);
+  for (let j = chartRow; j < end; j++) {
     const z = j / 4 - 85;
     const edgeY = Math.min(j, 679 - j);
     for (let i = 0; i < 1000; i++) {
@@ -1384,7 +1426,6 @@ function terrainChart() {
       } else if (y < 0.7) {
         r = 62; g = 41; b = 24;
       } else {
-        const e = clamp(y / 65, 0, 1);
         const shade = slope + stain;
         const green = clamp((y-1.8)/6,0,1);
         r = 222 - green*62 + shade;
@@ -1400,31 +1441,38 @@ function terrainChart() {
       d[idx] = r; d[idx + 1] = g; d[idx + 2] = b; d[idx + 3] = alpha;
     }
   }
-  a.putImageData(img, 0, 0);
-  a.scale(4, 4);
-  a.translate(110, 85);
+  chartRow = end;
+  if (chartRow < 680) return null;
+  chartCtx.putImageData(chartImg, 0, 0);
+  chartCtx.scale(4, 4);
+  chartCtx.translate(110, 85);
   for (let t of forest) {
-    a.fillStyle = "rgba(68,78,44,0.22)";
-    a.beginPath();
-    a.arc(t.x, t.z, 0.9, 0, 7);
-    a.fill();
+    chartCtx.fillStyle = "rgba(68,78,44,0.22)";
+    chartCtx.beginPath();
+    chartCtx.arc(t.x, t.z, 0.9, 0, 7);
+    chartCtx.fill();
   }
   for (let [x, z, u, v] of paths) {
-    a.beginPath();
-    a.moveTo(x, z);
-    a.lineTo(u, v);
-    a.strokeStyle = "#3a2211";
-    a.lineWidth = 1.65;
-    a.stroke();
-    a.strokeStyle = "#f2dfb0";
-    a.lineWidth = 0.64;
-    a.stroke();
+    chartCtx.beginPath();
+    chartCtx.moveTo(x, z);
+    chartCtx.lineTo(u, v);
+    chartCtx.strokeStyle = "#3a2211";
+    chartCtx.lineWidth = 1.65;
+    chartCtx.stroke();
+    chartCtx.strokeStyle = "#f2dfb0";
+    chartCtx.lineWidth = 0.64;
+    chartCtx.stroke();
   }
   for (let t of villages) {
-    a.fillStyle = "#855131";
-    a.fillRect(t.x - 1.7, t.z - 1.5, 3.4, 3);
+    chartCtx.fillStyle = "#855131";
+    chartCtx.fillRect(t.x - 1.7, t.z - 1.5, 3.4, 3);
   }
-  return c;
+  chart = chartCanvas;
+  chartImg = null;
+  return chart;
+}
+function terrainChart() {
+  return terrainChartStep(680);
 }
 const radar = document.getElementById("radar"),
   ink = radar.getContext("2d");
@@ -1577,8 +1625,8 @@ function updateRadar(goal, dt, moving, fast) {
     miniTile = { x: tx, z: tz, c };
   }
   a.drawImage(miniTile.c, tx - 100, tz - 100);
-  chart ??= terrainChart();
-  a.drawImage(chart, -110, -85, 250, 170);
+  if (!chart) terrainChartStep(24);
+  if (chart) a.drawImage(chart, -110, -85, 250, 170);
   for (let [u, v, w, h] of lanes) {
     a.beginPath();
     a.moveTo(u, v);
@@ -1677,7 +1725,7 @@ function updateRadar(goal, dt, moving, fast) {
   $("coords").textContent = "X " + x.toFixed(1) + "   Z " + z.toFixed(1);
 }
 
-import {atlasUI,terrain,crest,compass} from "./systems/atlas.js";
+import {atlasUI,terrain,initAtlasTerrain,crest,compass} from "./systems/atlas.js";
 function atlas() {
   panel(
     "Atlas of Bharat",
@@ -3087,6 +3135,19 @@ function restAtHome() {
   }
   button("Leave",close);
 }
+const _fogBase = new T.Color(0xaec6db),
+  _fogDawn = new T.Color(0xeaa45d),
+  _fogCloud = new T.Color(0x8899a6),
+  _fogNight = new T.Color(0x283442),
+  _fogFlash = new T.Color(0xc8dcff),
+  _sunBase = new T.Color(0xffe3b2),
+  _sunDawn = new T.Color(0xff8c36),
+  _sunNight = new T.Color(0xa6bdd6),
+  _skyBase = new T.Color(0xd0e2fb),
+  _skyNight = new T.Color(0xb2c5da),
+  _splashObj = new T.Object3D(),
+  _lampBest = Array.from({ length: 6 }, () => ({ l: null, d: Infinity }));
+let allLamps = null;
 function weatherTick(h, swim, sail) {
   const solar = time + (p.clockOffset || 0);
   let cycle = (solar * 2 * PI) / 480,
@@ -3121,18 +3182,18 @@ function weatherTick(h, swim, sail) {
   water.material.uniforms.light.value = light;
   scene.fog.density = 0.0029 + 0.0068 * rainfall + 0.0052 * dawn + 0.0042 * fog;
   scene.fog.color
-    .set(0xaec6db)
-    .lerp(new T.Color(0xeaa45d), dawn * 0.65)
-    .lerp(new T.Color(0x8899a6), cloud * 0.75)
-    .lerp(new T.Color(0x283442), night);
+    .copy(_fogBase)
+    .lerp(_fogDawn, dawn * 0.65)
+    .lerp(_fogCloud, cloud * 0.75)
+    .lerp(_fogNight, night);
   // Warm cinematic golden-hour raking key light vs crisp atmospheric sky bounce
   sun.intensity =
     (4.35 - 3.35 * night) * (1 - 0.62 * cloud) +
     (storm > 0.94 && time % 8.5 < 0.12 ? 5.8 : 0);
   sun.color
-    .set(0xffe3b2)
-    .lerp(new T.Color(0xff8c36), dawn * 0.85)
-    .lerp(new T.Color(0xa6bdd6), night);
+    .copy(_sunBase)
+    .lerp(_sunDawn, dawn * 0.85)
+    .lerp(_sunNight, night);
   sun.position.set(
     p.x - 36 * cos(cycle) + 8,
     h + 13 + 15 * abs(day),
@@ -3146,7 +3207,7 @@ function weatherTick(h, swim, sail) {
       .normalize();
   }
   sky.intensity = 1.04 * light + 0.72 * night;
-  sky.color.set(0xd0e2fb).lerp(new T.Color(0xb2c5da), night);
+  sky.color.copy(_skyBase).lerp(_skyNight, night);
   // Modulate volumetric god rays softly with daylight & fog
   godRays.forEach((gr, gi) => {
     gr.visible = !p.vault && night < 0.55 && rainfall < 0.35;
@@ -3158,19 +3219,39 @@ function weatherTick(h, swim, sail) {
   // Animate warm village oil lamps, window glow, spinning astrolabe beacons, shoreline surf, dust/fireflies & rain ripples
   const glowLvl = clamp(night + dawn * 0.45 + rainfall * 0.45, 0, 1);
   for (let wm of houseWindows) wm.emissiveIntensity = glowLvl * 1.45;
-  if (lanternPool.length && villageLamps.length) {
-    const near = villageLamps.concat(districtLamps).filter(l=>abs(l.x-p.x)<50 && abs(l.z-p.z)<50)
-      .map((l) => ({ l, d: (l.x - p.x) ** 2 + (l.z - p.z) ** 2 }))
-      .sort((a, b) => a.d - b.d);
-    lanternPool.forEach((pl, i) => {
-      const it = near[i];
-      if (!it || it.d > 2400 || glowLvl < 0.08) {
-        pl.intensity = 0;
-        return;
+  if (lanternPool.length && (villageLamps.length || districtLamps.length)) {
+    const totalLamps = villageLamps.length + districtLamps.length;
+    if (!allLamps || allLamps.length !== totalLamps) {
+      allLamps = villageLamps.concat(districtLamps);
+    }
+    const maxN = lanternPool.length;
+    for (let i = 0; i < maxN; i++) { _lampBest[i].l = null; _lampBest[i].d = 2400; }
+    if (glowLvl >= 0.08) {
+      for (let k = 0; k < allLamps.length; k++) {
+        const l = allLamps[k];
+        const dx = l.x - p.x, dz = l.z - p.z;
+        if (dx > 50 || dx < -50 || dz > 50 || dz < -50) continue;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= _lampBest[maxN - 1].d) continue;
+        let pos = maxN - 1;
+        while (pos > 0 && d2 < _lampBest[pos - 1].d) {
+          _lampBest[pos].l = _lampBest[pos - 1].l;
+          _lampBest[pos].d = _lampBest[pos - 1].d;
+          pos--;
+        }
+        _lampBest[pos].l = l;
+        _lampBest[pos].d = d2;
       }
-      pl.position.set(it.l.x, it.l.y, it.l.z);
+    }
+    for (let i = 0; i < maxN; i++) {
+      const pl = lanternPool[i], it = _lampBest[i].l;
+      if (!it || glowLvl < 0.08) {
+        pl.intensity = 0;
+        continue;
+      }
+      pl.position.set(it.x, it.y, it.z);
       pl.intensity = (14 + 3 * sin(time * 9 + i * 2.1)) * glowLvl;
-    });
+    }
   }
   if(!p.vault){
     const turn = abs(p.z)<6 && (abs(p.x-632)<7 || abs(p.x-728)<7) ? "Vijayanagara · North to the tank · South to the arcade"
@@ -3234,16 +3315,15 @@ function weatherTick(h, swim, sail) {
   if (rainSplash) {
     rainSplash.visible = !p.vault && rainfall > 0.14;
     if (rainSplash.visible) {
-      const o = new T.Object3D();
       for (let i = 0; i < 64; i++) {
         let ph = (time * 1.85 + i * 0.37) % 1;
         let rx = p.x + sin(i * 19.3) * 10,
           rz = p.z + cos(i * 27.1) * 10;
         let ry = floor(rx, rz) + 0.05;
-        o.position.set(rx, ry, rz);
-        o.scale.setScalar(0.35 + ph * 1.6);
-        o.updateMatrix();
-        rainSplash.setMatrixAt(i, o.matrix);
+        _splashObj.position.set(rx, ry, rz);
+        _splashObj.scale.setScalar(0.35 + ph * 1.6);
+        _splashObj.updateMatrix();
+        rainSplash.setMatrixAt(i, _splashObj.matrix);
       }
       rainSplash.instanceMatrix.needsUpdate = true;
       rainSplash.material.opacity = rainfall * 0.17;
@@ -3265,7 +3345,7 @@ function weatherTick(h, swim, sail) {
   if (portraitKey) portraitKey.intensity = 0;
   // Lightning sky flash during peak thunderstorms
   if (storm > 0.94 && time % 8.5 < 0.14)
-    scene.fog.color.lerp(new T.Color(0xc8dcff), 0.32);
+    scene.fog.color.lerp(_fogFlash, 0.32);
   // Calm coastal surf whisper ONLY near the beach/sea; quiet gentle breeze inland (no harsh rain static/waterfall roar!)
   const coastal = clamp((-28 - p.x) / 18, 0, 1);
   ambient.frequency.value =
@@ -4190,6 +4270,19 @@ const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(58, 1, 0.08, 360),
   sun = new T.DirectionalLight(0xffdb99, 3),
   sky = new T.HemisphereLight(0xfff5dd, 0x928565, 1.6);
+// The scene is an identity root. Hidden top-level rigs and districts are
+// refreshed on their first visible frame, before either shadows or color draw.
+scene.updateMatrixWorld=function(force){
+  if(this.matrixAutoUpdate)this.updateMatrix();
+  if(this.matrixWorldNeedsUpdate||force){
+    if(this.matrixWorldAutoUpdate)this.matrixWorld.copy(this.matrix);
+    this.matrixWorldNeedsUpdate=false;
+    force=true;
+  }
+  for(const child of this.children){
+    if(child.visible)child.updateMatrixWorld(force);
+  }
+};
 let renderer,
   hero,
   horse,
@@ -5039,52 +5132,149 @@ const brown = 0x63371e,
   cream = 0xf1d5a0;
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneRig } from "three/examples/jsm/utils/SkeletonUtils.js";
-import male from "./assets/Male.json";
-import female from "./assets/Female.json";
-import longHair from "./assets/Long.json";
-import shortHair from "./assets/SimpleParted.json";
-import beard from "./assets/Beard.json";
-import tracks from "./assets/clips.json";
 let models,
+  animations,
   frameStep = 0.016,
   altitude = 0,
   vertical = 0,
   attackUntil = 0;
+const personBodyCache = new Map();
+const personMatCache = new Map();
 const readFloats = (s) =>
   new Float32Array(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
-const animations = Object.fromEntries(
-  Object.entries(tracks).map(([name, list]) => [
-    name,
-    new T.AnimationClip(
+function decodeAnimations(tracks) {
+  return Object.fromEntries(
+    Object.entries(tracks).map(([name, list]) => [
       name,
-      -1,
-      list.map(
-        ([bone, q, t, data]) =>
-          new (q ? T.QuaternionKeyframeTrack : T.VectorKeyframeTrack)(
-            bone + (q ? ".quaternion" : ".position"),
-            readFloats(t),
-            readFloats(data),
-          ),
+      new T.AnimationClip(
+        name,
+        -1,
+        list.map(
+          ([bone, q, t, data]) =>
+            new (q ? T.QuaternionKeyframeTrack : T.VectorKeyframeTrack)(
+              bone + (q ? ".quaternion" : ".position"),
+              readFloats(t),
+              readFloats(data),
+            ),
+        ),
       ),
-    ),
-  ]),
-);
-async function loadPeople() {
-  setLoad(16, "Loading rigged human skeletons…");
-  const loader = new GLTFLoader();
-  models = await Promise.all(
-    [male, female, shortHair, longHair, beard].map(
-      async (json) => (await loader.parseAsync(JSON.stringify(json), "")).scene,
-    ),
+    ]),
   );
-  setLoad(38, "Loading high-res Rocketbox faces, PBR terrain & wildlife…");
-  await Promise.all([
-    heads().then(() => setLoad(56, "Loaded Rocketbox PBR avatars…")),
-    Promise.all([landscape(),loadScenery(T,packed)]).then(() => setLoad(74, "Loaded PBR textures, sky HDR & foliage…")),
-    loadFauna().then(() => setLoad(86, "Loaded animated Marwari horse, tiger & lion…")),
+}
+async function loadPeople() {
+  setLoad(10, "Downloading core textures & character rigs…");
+  // Kick off secondary chunk downloads in parallel right away so network overlaps CPU parsing.
+  const secondaryPromise = Promise.all([
+    loadPack("tex-ground"),
+    loadPack("tex-arch"),
+    loadPack("sky"),
+    loadPack("head-arjun"),
+    loadPack("head-priya"),
+    loadPack("head-daniel"),
+    loadPack("head-aisha"),
   ]);
-  setLoad(93, "Preparing villages, roads and audio…");
+  const tertiaryPromise = Promise.all([
+    loadPack("flora-tree1"),
+    loadPack("flora-tree2"),
+    loadPack("flora-rocks"),
+    loadPack("scenery-props"),
+    loadPack("fauna-horse"),
+    loadPack("fauna-cats"),
+  ]);
+  await Promise.all([loadPack("tex-core"), loadPack("chars-base")]);
+  setLoad(20, "Decoding base textures & animations…");
+  const groundSet = sheetsAsync(takeDataURL("earth.webp"), [
+    [0, 0, 0.496, 0.496],
+    [0.504, 0, 0.496, 0.496],
+    [0, 0.505, 0.496, 0.495],
+    [0.505, 0.505, 0.495, 0.495],
+  ]);
+  [meadow, dirt, granite, linen] = groundSet.list;
+  const treeSet = sheetsAsync(takeDataURL("plants.webp"), [
+    [0.455, 0, 0.545, 0.51],
+    [0, 0.54, 0.48, 0.46],
+    [0.48, 0.54, 0.52, 0.46],
+  ]);
+  [crown, reed, fern] = treeSet.list;
+  horizon = new T.TextureLoader().load(takeDataURL("hills.webp"));
+  horizon.wrapS = T.MirroredRepeatWrapping;
+  initAtlasTerrain(takeDataURL("atlas.webp"));
+  await Promise.all([groundSet.ready, treeSet.ready]);
+  await yieldFrame();
+  animations = decodeAnimations(JSON.parse(takeText("assets/clips.json")));
+  await yieldFrame();
+  setLoad(30, "Loading rigged human skeletons…");
+  const loader = new GLTFLoader();
+  const baseKeys = [
+    "assets/Male.json",
+    "assets/Female.json",
+    "assets/SimpleParted.json",
+    "assets/Long.json",
+    "assets/Beard.json",
+  ];
+  models = [];
+  for (const key of baseKeys) {
+    models.push((await loader.parseAsync(takeText(key), "")).scene);
+    await yieldFrame();
+  }
+  setLoad(44, "Loading high-res Rocketbox faces, PBR terrain & wildlife…");
+  await secondaryPromise;
+  await heads();
+  setLoad(58, "Loaded Rocketbox PBR avatars…");
+  await yieldFrame();
+  await tertiaryPromise;
+  await landscape();
+  await yieldFrame();
+  const sceneryFiles = [
+    "field/island_tree_02.pack",
+    "field/periwinkle_plant.pack",
+    "field/grass_medium_01.pack",
+    "field/rock_moss_set_02.pack",
+    "field/tree_stump_01.pack",
+    "field/wicker_basket_01.pack",
+    "field/bananas.pack",
+    "field/brass_pot_01.pack",
+  ].map((k) => takeBytes(k));
+  await loadScenery(T, packed, sceneryFiles);
+  setLoad(74, "Loaded PBR textures, sky HDR & foliage…");
+  await yieldFrame();
+  await loadFauna();
+  setLoad(86, "Loaded animated Marwari horse, tiger & lion…");
+  await yieldFrame();
+  setLoad(91, "Preparing villages, roads and audio…");
   start(false, true);
+  await yieldFrame();
+  // Pre-build the radar terrain chart in small yielded slices so frame 1 never stalls.
+  setLoad(94, "Charting coastal & highland topography…");
+  while (!chart) {
+    terrainChartStep(48);
+    await yieldFrame();
+  }
+  // Hide distant settlements/scenery before the first opening render & warm up shaders.
+  updateDistricts?.({ x: 54, z: 3, vault: false }, quality);
+  updateScenery?.({ x: 54, z: 3, vault: false }, quality);
+  updateFestival?.({ x: 54, z: 3, vault: false }, 0, quality);
+  updateWaysides?.({ x: 54, z: 3, vault: false }, quality);
+  if (prefs.grade === 2 && !largeFrame && !pipeline) initPipeline();
+  setLoad(97, "Compiling shaders…");
+  await yieldFrame();
+  // Warm up the exact render target used in gameplay so entering Play doesn't recompile shaders.
+  if (pipeline) {
+    const prevRT = renderer.getRenderTarget();
+    renderer.setRenderTarget(pipeline.renderTarget1);
+    if (renderer.compileAsync) {
+      try { await renderer.compileAsync(scene, cam); } catch {}
+    } else {
+      renderer.compile(scene, cam);
+    }
+    renderer.setRenderTarget(prevRT);
+  }
+  await yieldFrame();
+  if (renderer.compileAsync) {
+    try { await renderer.compileAsync(scene, cam); } catch {}
+  } else {
+    renderer.compile(scene, cam);
+  }
   menu();
   setLoad(100, "Ready!");
 }
@@ -5107,81 +5297,90 @@ function person(color) {
       m.visible = false;
       return;
     }
-    let g = (m.geometry = m.geometry.clone()),
-      pos = g.attributes.position,
-      normal = g.attributes.normal,
-      colors = [],
-      cloth = [],
-      c = new T.Color();
-    for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i),
-        y = pos.getY(i),
-        z = pos.getZ(i),
-        h = y / (f ? 1.766 : 1.81),
-        w = abs(x),
-        exposed =
-          (h > 0.864 && w < 0.063) || (w > (f ? 0.567 : 0.64) && h > 0.6),
-        pad = 0;
-      if (exposed) c.set(0xffffff);
-      else {
-        let boot = h < 0.21,
-          pants = h < 0.531,
-          belt = h < 0.588 && !pants;
-        pad = boot ? 0.014 : pants ? 0.033 : belt ? 0.036 : 0.026;
-        if (w > 0.29) pad = 0.018;
-        pad += 0.006 * sin(y * 92 + x * 48 + z * 38);
-        c.set(boot ? 0x40291e : pants ? 0xb99f79 : belt ? 0x613116 : color);
-        if (
-          abs(h - 0.55) < 0.008 ||
-          abs(h - 0.212) < 0.006 ||
-          (abs(w - 0.54) < 0.009 && h > 0.64)
-        )
-          c.set(0xe7ad49);
-        pos.setXYZ(
-          i,
-          x + normal.getX(i) * pad,
-          y + normal.getY(i) * pad,
-          z + normal.getZ(i) * pad,
-        );
+    const bodyKey = (f ? "F" : "M") + ":" + color + ":" + m.name;
+    let cachedBody = personBodyCache.get(bodyKey);
+    if (!cachedBody) {
+      let g = m.geometry.clone(),
+        pos = g.attributes.position,
+        normal = g.attributes.normal,
+        colors = [],
+        cloth = [],
+        c = new T.Color();
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i),
+          y = pos.getY(i),
+          z = pos.getZ(i),
+          h = y / (f ? 1.766 : 1.81),
+          w = abs(x),
+          exposed =
+            (h > 0.864 && w < 0.063) || (w > (f ? 0.567 : 0.64) && h > 0.6),
+          pad = 0;
+        if (exposed) c.set(0xffffff);
+        else {
+          let boot = h < 0.21,
+            pants = h < 0.531,
+            belt = h < 0.588 && !pants;
+          pad = boot ? 0.014 : pants ? 0.033 : belt ? 0.036 : 0.026;
+          if (w > 0.29) pad = 0.018;
+          pad += 0.006 * sin(y * 92 + x * 48 + z * 38);
+          c.set(boot ? 0x40291e : pants ? 0xb99f79 : belt ? 0x613116 : color);
+          if (
+            abs(h - 0.55) < 0.008 ||
+            abs(h - 0.212) < 0.006 ||
+            (abs(w - 0.54) < 0.009 && h > 0.64)
+          )
+            c.set(0xe7ad49);
+          pos.setXYZ(
+            i,
+            x + normal.getX(i) * pad,
+            y + normal.getY(i) * pad,
+            z + normal.getZ(i) * pad,
+          );
+        }
+        colors.push(c.r, c.g, c.b);
+        cloth.push(exposed ? 0 : 1, x * 2.5 + z * 1.1, y * 2.1);
       }
-      colors.push(c.r, c.g, c.b);
-      cloth.push(exposed ? 0 : 1, x * 2.5 + z * 1.1, y * 2.1);
+      // Preserve real smooth shoulders & collarbones; trim upper neck cleanly so Rocketbox head seats flush with zero spike!
+      const keep = [];
+      const ix = g.index.array;
+      for (let k = 0; k < ix.length; k += 3) {
+        let a = ix[k],
+          b = ix[k + 1],
+          d = ix[k + 2];
+        let my = (pos.getY(a) + pos.getY(b) + pos.getY(d)) / 3;
+        let mx = abs((pos.getX(a) + pos.getX(b) + pos.getX(d)) / 3);
+        if (my > (f ? 1.54 : 1.581) && mx < 0.09) continue;
+        if (my > (f ? 1.575 : 1.635)) continue;
+        keep.push(a, b, d);
+      }
+      g.setIndex(keep);
+      g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+      g.setAttribute("tailor", new T.Float32BufferAttribute(cloth, 3));
+      const mat = m.material.clone();
+      mat.vertexColors = true;
+      mat.roughness = 0.72;
+      mat.metalness = 0.03;
+      mat.customProgramCacheKey = () => "monsoon_person_cloth";
+      mat.onBeforeCompile = (s) => {
+        s.uniforms.fiber = { value: linen };
+        s.vertexShader =
+          "attribute vec3 tailor; varying vec3 cloth;\n" +
+          s.vertexShader.replace(
+            "#include <begin_vertex>",
+            "#include <begin_vertex>\n cloth=tailor;",
+          );
+        s.fragmentShader =
+          "uniform sampler2D fiber; varying vec3 cloth;\n" +
+          s.fragmentShader.replace(
+            "#include <map_fragment>",
+            "vec3 skinTex=texture2D(map,vMapUv).rgb;float weave=texture2D(fiber,cloth.yz).g;float folds=sin(cloth.z*34.+sin(cloth.y*15.)*2.+cloth.y*5.);float trim=abs(fract(cloth.z*10.)-.5);float seam=(1.-smoothstep(.025,.078,trim))*smoothstep(.8,1.15,cloth.z);diffuseColor.rgb*=mix(skinTex,vec3((.33+weave*2.65)*(.94+.12*folds-.052*seam)),smoothstep(.12,.85,cloth.x));",
+          );
+      };
+      cachedBody = { geo: g, mat };
+      personBodyCache.set(bodyKey, cachedBody);
     }
-    // Preserve real smooth shoulders & collarbones; trim upper neck cleanly so Rocketbox head seats flush with zero spike!
-    const keep = [];
-    const ix = g.index.array;
-    for (let k = 0; k < ix.length; k += 3) {
-      let a = ix[k],
-        b = ix[k + 1],
-        d = ix[k + 2];
-      let my = (pos.getY(a) + pos.getY(b) + pos.getY(d)) / 3;
-      let mx = abs((pos.getX(a) + pos.getX(b) + pos.getX(d)) / 3);
-      if (my > (f ? 1.54 : 1.581) && mx < 0.09) continue;
-      if (my > (f ? 1.575 : 1.635)) continue;
-      keep.push(a, b, d);
-    }
-    g.setIndex(keep);
-    g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
-    g.setAttribute("tailor", new T.Float32BufferAttribute(cloth, 3));
-    m.material = m.material.clone();
-    m.material.vertexColors = true;
-    m.material.roughness = 0.72;
-    m.material.metalness = 0.03;
-    m.material.onBeforeCompile = (s) => {
-      s.uniforms.fiber = { value: linen };
-      s.vertexShader =
-        "attribute vec3 tailor; varying vec3 cloth;\n" +
-        s.vertexShader.replace(
-          "#include <begin_vertex>",
-          "#include <begin_vertex>\n cloth=tailor;",
-        );
-      s.fragmentShader =
-        "uniform sampler2D fiber; varying vec3 cloth;\n" +
-        s.fragmentShader.replace(
-          "#include <map_fragment>",
-          "vec3 skinTex=texture2D(map,vMapUv).rgb;float weave=texture2D(fiber,cloth.yz).g;float folds=sin(cloth.z*34.+sin(cloth.y*15.)*2.+cloth.y*5.);float trim=abs(fract(cloth.z*10.)-.5);float seam=(1.-smoothstep(.025,.078,trim))*smoothstep(.8,1.15,cloth.z);diffuseColor.rgb*=mix(skinTex,vec3((.33+weave*2.65)*(.94+.12*folds-.052*seam)),smoothstep(.12,.85,cloth.x));",
-        );
-    };
+    m.geometry = cachedBody.geo;
+    m.material = cachedBody.mat;
   });
   const identity = player
     ? 0
@@ -5234,13 +5433,18 @@ function person(color) {
   root.body = anchor(chest, f ? 0.925 : 0.96);
   root.hand = group(bone("hand_r"), 0, 0.056, 0);
   root.hand.rotation.z = PI;
-  let waist = anchor(pelvis, f ? 0.89 : 0.945),
+  let waist = anchor(pelvis, f ? 0.89 : 0.945);
+  const coatKey = "coat:" + (player ? "P" : color);
+  let coat = personMatCache.get(coatKey);
+  if (!coat) {
     coat = new T.MeshStandardMaterial({
       color: player ? 0xffffff : color,
       map: player ? linen : getWeave(),
       roughness: 0.84,
       side: T.DoubleSide,
     });
+    personMatCache.set(coatKey, coat);
+  }
   form(
     waist,
     coat,
@@ -5270,17 +5474,26 @@ function person(color) {
   // Clean body-hugging collar trim band + subtle diagonal royal silk sash resting on torso (zero floating bib!)
   let wrap = anchor(chest, f ? 1.455 : 1.495);
   const shawlColor = player ? 0xbc3211 : f ? 0x8f2419 : 0x7d2317;
-  const shawlMat = new T.MeshStandardMaterial({
-    color: shawlColor,
-    map: getWeave(),
-    roughness: 0.86,
-    side: T.DoubleSide,
-  });
-  const goldTrim = new T.MeshStandardMaterial({
-    color: gold,
-    metalness: 0.86,
-    roughness: 0.26,
-  });
+  const shawlKey = "shawl:" + shawlColor;
+  let shawlMat = personMatCache.get(shawlKey);
+  if (!shawlMat) {
+    shawlMat = new T.MeshStandardMaterial({
+      color: shawlColor,
+      map: getWeave(),
+      roughness: 0.86,
+      side: T.DoubleSide,
+    });
+    personMatCache.set(shawlKey, shawlMat);
+  }
+  let goldTrim = personMatCache.get("goldTrim");
+  if (!goldTrim) {
+    goldTrim = new T.MeshStandardMaterial({
+      color: gold,
+      metalness: 0.86,
+      roughness: 0.26,
+    });
+    personMatCache.set("goldTrim", goldTrim);
+  }
   // Sleek snug collar trim hugging the real neckline (flush thin gold trim on hero, zero thick floating ring!)
   const collarY = identity === 3 ? 0.028 : f ? 0.038 : player ? 0.032 : 0.054,
     cRx = identity === 3 ? 0.064 : f ? 0.061 : player ? 0.072 : 0.075,
@@ -5416,6 +5629,7 @@ function person(color) {
     };
   }
   const capeMat = new T.MeshStandardMaterial(capeOpts);
+  capeMat.customProgramCacheKey = () => "monsoon_cape";
   capeMat.onBeforeCompile = (sh) => {
     sh.uniforms.uCape = uCape;
     sh.vertexShader =
@@ -5625,18 +5839,17 @@ function person(color) {
   return root;
 }
 
-import cliffDiff from "./field/opt/cliff-Diffuse.webp";
-import cliffNor from "./field/opt/cliff-nor_gl.webp";
-import cliffArm from "./field/opt/cliff-arm.webp";
-import horseFile from "./field/horse.pack";
-import tigerFile from "./field/tiger.pack";
-import lionFile from "./field/lion.pack";
 const faunaLibrary = {};
 async function loadFauna() {
+  const entries = [
+    ["horse", "field/horse.pack"],
+    ["tiger", "field/tiger.pack"],
+    ["lion", "field/lion.pack"],
+  ];
   await Promise.all(
-    Object.entries({ horse: horseFile, tiger: tigerFile, lion: lionFile }).map(
-      async ([kind, data]) => {
-        const asset = await packed.parseAsync(data.buffer, "");
+    entries.map(async ([kind, key]) => {
+      const data = takeBytes(key);
+      const asset = await packed.parseAsync(data.buffer, "");
         asset.scene.traverse((m) => {
           if (!m.isMesh) return;
           const mat = m.material;
@@ -5721,12 +5934,13 @@ function animalRig(kind) {
   };
   return o;
 }
+const _seatTmp = new V();
 function mount() {
   const horse = animalRig("horse");
   const anchor = horse.getObjectByName("prop_rider");
   horse.seatHeight = () => {
     if (!anchor) return 0.68;
-    const pos = horse.worldToLocal(anchor.getWorldPosition(new V()));
+    const pos = horse.worldToLocal(anchor.getWorldPosition(_seatTmp));
     return clamp(pos.y - 0.79, 0.57, 0.9);
   };
   contact(horse, 1.28, 2.54);
@@ -5978,14 +6192,18 @@ const lanes = [
   ...eastRoads,
   ...seaLanes,
 ];
-function trailDist(x, z) {
+// The widest road query used by a terrain tile is 9 units. Only test
+// segments whose bounds intersect the tile expanded by that amount.
+const roadSegments=lanes.map(([a,b,c,f])=>({
+  a,b,dx:c-a,dz:f-b,len2:(c-a)**2+(f-b)**2,
+  left:min(a,c),right:max(a,c),top:min(b,f),bottom:max(b,f)
+}));
+function trailDist(x, z, segments=roadSegments) {
   // The east edge of the temple overlaps the first streamed terrain tile.
   // Respect local roads there as well as the long-distance route network.
   let d = abs(x)<155 && abs(z)<105 ? road(x,z)**2 : Infinity;
-  for (let [a, b, c, f] of lanes) {
-    let dx = c - a,
-      dz = f - b,
-      u = clamp(((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz), 0, 1);
+  for (const {a,b,dx,dz,len2} of segments) {
+    const u = clamp(((x - a) * dx + (z - b) * dz) / len2, 0, 1);
     d = min(d, (x - a - u * dx) ** 2 + (z - b - u * dz) ** 2);
   }
   return Math.sqrt(d);
@@ -6155,6 +6373,8 @@ function regionTile(i, j) {
     pos = geo.attributes.position,
     uv = geo.attributes.uv,
     c = [];
+  const nearbyRoads=roadSegments.filter(l=>l.left<=x+58 && l.right>=x-58 &&
+    l.top<=z+58 && l.bottom>=z-58);
   let random = (i * 7489 + j * 7517 + 881729) >>> 0,
     rand = () =>
       (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -6165,7 +6385,7 @@ function regionTile(i, j) {
     pos.setY(k, h);
     uv.setXY(k, X / 288, -Z / 196);
     c.push(
-      h > 0.3 ? clamp((8.2 + 0.8*sin(X*.29+Z*.41) - trailDist(X, Z)) * 0.42, 0, 1) : 0,
+      h > 0.3 ? clamp((8.2 + 0.8*sin(X*.29+Z*.41) - trailDist(X, Z, nearbyRoads)) * 0.42, 0, 1) : 0,
       0.75 + rand() * 0.29,
       clamp(1 - h * 0.44, 0, 1),
     );
@@ -6176,13 +6396,12 @@ function regionTile(i, j) {
   ground ??= groundMat();
   mesh(root, geo, ground, x, 0, z).castShadow = false;
   let sets = [[], [], [], []];
+  const tileScale=new T.Vector3();
+  const tileRot=new T.Matrix4();
   function instance(slot, x, y, z, w, h, ang) {
-    let o = new T.Object3D();
-    o.position.set(x, y, z);
-    o.scale.set(w, h, w);
-    o.rotation.y = ang;
-    o.updateMatrix();
-    sets[slot].push(o.matrix);
+    const matrix = new T.Matrix4().makeRotationY(ang);
+    matrix.scale(tileScale.set(w,h,w)).setPosition(x,y,z);
+    sets[slot].push(matrix);
   }
   // Sample the rendered terrain triangles so the roots meet sloped ground.
   const treeSeed=random;
@@ -6208,7 +6427,7 @@ function regionTile(i, j) {
       Y = height(X, Z);
     if (
       Y < 1 ||
-      trailDist(X, Z) < 7.5 ||
+      trailDist(X, Z, nearbyRoads) < 7.5 ||
       landmarks.some(s=>hypot(s.x-X,s.z-Z)<(s.kind==="lamp"?1.3:5.4)) ||
       (X<108 && X>84 && abs(Z)<20) ||
       (abs(X-680)<60 && abs(Z)<61) ||
@@ -6224,7 +6443,7 @@ function regionTile(i, j) {
       for(let m=0;m<3;m++){
         const a=turn+m*2.094;
         instance(1,X+sin(a)*width*.17,Y+h*(.69+.055*m),Z+cos(a)*width*.17,width*(.91+.16*sin(X+m)),width*(.77+.17*cos(Z+m)),a);
-        sets[1].at(-1).multiply(new T.Matrix4().makeRotationX(.54*sin(X+Z+m*2.1)));
+        sets[1].at(-1).multiply(tileRot.makeRotationX(.54*sin(X+Z+m*2.1)));
       }
       rocks.push({ x: X, z: Z, r: 0.39, h: Y + h });
     } else if (k > 70)
@@ -6242,6 +6461,8 @@ function regionTile(i, j) {
     if(k===3){root.userData.grass=o;o.visible=false;o.computeBoundingSphere();}
     o.castShadow = k < 2;
     o.receiveShadow = true;
+    o.matrixAutoUpdate = false;
+    o.updateMatrix();
     root.add(o);
   });
   for (let a of camps.slice(8, 21))
@@ -6460,8 +6681,8 @@ function travel() {
 }
 
 function world() {
-  let tex = noise();
-  tex.repeat.set(34, 18);
+  // Preserve the exact LCG seed state formerly advanced by the unused noise() texture (47000 * 4 calls).
+  seed = Number((BigInt(seed) * 1843107410n) % 2147483647n);
   let geo = new T.PlaneGeometry(288, 192, 384, 262).rotateX(-PI / 2),
     pos = geo.attributes.position,
     colors = [];
@@ -8482,6 +8703,8 @@ function start(resume, demo = false) {
 }
 let last = 0,
   speed = 0;
+const _camCenter = new V(),
+  _camRay = new V();
 let eyeSmooth = -100,
   cameraArm = 5;
 let shotTime = 0;
@@ -9020,7 +9243,7 @@ function loop(now) {
     horse.updateMatrixWorld(true);
     const sAnchor = horse.getObjectByName("prop_rider");
     if (sAnchor) {
-      const sw = sAnchor.getWorldPosition(new V());
+      const sw = sAnchor.getWorldPosition(_seatTmp);
       hero.position.set(sw.x, y + horse.seatHeight(), sw.z);
     } else {
       hero.position.y = y + horse.seatHeight();
@@ -9155,9 +9378,9 @@ function loop(now) {
       : T.MathUtils.damp(eyeSmooth, eyeY, 16, dt);
   const camMode = prefs.camMode ?? (prefs.shoulder ? 1 : 1);
   const useShoulder = camMode > 0 || aiming;
-  let center = new V(p.x, eyeSmooth, p.z),
-    ray = new V(-sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)),
-    length = aiming
+  const center = _camCenter.set(p.x, eyeSmooth, p.z);
+  const ray = _camRay.set(-sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
+  let length = aiming
       ? 2.25
       : ride || sail
         ? (camMode === 2 ? 3.2 : camMode === 1 ? 4.35 : 6.0)

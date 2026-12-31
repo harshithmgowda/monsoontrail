@@ -206,10 +206,17 @@ export function buildWaysides(scene,tex,obstacles,plan,weave){
       const pool=pools.get(a.kind),i=pool.used++;
       if(!pool.objects[i]){
         const obj=templates.get(a.kind).clone();
+        obj.matrixAutoUpdate=false;
         scene.add(obj);pool.objects.push(obj);
       }
       const obj=pool.objects[i];
-      obj.visible=true;obj.position.set(a.x,a.y,a.z);obj.rotation.y=a.angle;
+      obj.visible=true;
+      if(obj.userData.site!==a){
+        obj.userData.site=a;
+        obj.position.set(a.x,a.y,a.z);obj.rotation.y=a.angle;
+        obj.updateMatrix();
+        obj.updateMatrixWorld(true);
+      }
     }
     for(const pool of pools.values())for(let i=pool.used;i<pool.objects.length;i++)pool.objects[i].visible=false;
   };

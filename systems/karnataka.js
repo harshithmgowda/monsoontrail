@@ -89,6 +89,9 @@ export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist
   const groups=settlements.concat(blocks).map((town,index)=>{
     const group=new T.Group(), batches={}, obj=new T.Object3D();
     group.position.set(town.x,town.h,town.z);
+    group.updateMatrix();
+    group.visible=false;
+    group.matrixAutoUpdate=false;
     scene.add(group);
     let placement=null;
     function part(type,x,y,z,w,h,d,color,angle=0,roll=0,tilt=0){
@@ -299,17 +302,28 @@ export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist
       items.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color)});
       mesh.castShadow=mesh.receiveShadow=key!=="shade";
       if(key==="shade")mesh.renderOrder=2;
+      mesh.matrixAutoUpdate=false;
+      mesh.updateMatrix();
+      mesh.userData.isDetail=key==="spice"||key==="fruit"||key==="jar"||key==="brass"||key==="shade";
       group.add(mesh);
     }
+    group.updateMatrixWorld(true);
     return group;
   });
-  return (p,quality)=>groups.forEach(g=>{
-    const distance=Math.hypot(g.position.x-p.x,g.position.z-p.z);
-    g.visible=!p.vault && distance<260;
-    if(!g.visible)return;
-    for(const child of g.children){
-      const detail=[materials.spice,materials.fruit,materials.jar,materials.brass,materials.shade].includes(child.material);
-      child.visible=!detail || distance<95+quality*22;
+  let lastX=Infinity,lastZ=Infinity,lastQ=-1,lastV=null;
+  return (p,quality)=>{
+    if(Math.hypot(p.x-lastX,p.z-lastZ)<1 && quality===lastQ && !!p.vault===lastV)return;
+    lastX=p.x;lastZ=p.z;lastQ=quality;lastV=!!p.vault;
+    for(let i=0;i<groups.length;i++){
+      const g=groups[i];
+      const distance=Math.hypot(g.position.x-p.x,g.position.z-p.z);
+      g.visible=!p.vault && distance<260;
+      if(!g.visible)continue;
+      const showDetail=distance<95+quality*22;
+      for(const child of g.children){
+        const detail=child.userData.isDetail;
+        child.visible=!detail || showDetail;
+      }
     }
-  });
+  };
 }

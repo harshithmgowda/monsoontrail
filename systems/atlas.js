@@ -1,7 +1,5 @@
-import terrainURL from "../atlas.webp";
-
 export const terrain=new Image();
-terrain.src=terrainURL;
+export function initAtlasTerrain(url){terrain.src=url;}
 const paths={
  Map:"M2 5L8 3 16 6 22 4V19L16 21 8 18 2 20Z M8 3V18M16 6V21M11 10L14 14M14 10L11 14",
  Quests:"M12 2A10 10 0 1 0 12.01 2M12 6V13M12 16V18",

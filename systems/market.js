@@ -209,12 +209,18 @@ export function festivalRoads(T,scene,woodMaps,weave,sites,height,blocked,lamps)
       if(d>77+quality*17)continue;
       if(!pool[count]){
         const lane=template.clone();
+        lane.matrixAutoUpdate=false;
         scene.add(lane);pool.push(lane);
       }
       const lane=pool[count++];
       lane.visible=true;
-      lane.position.set(a.x,a.y,a.z);
-      lane.rotation.y=a.angle;
+      if(lane.userData.spot!==a){
+        lane.userData.spot=a;
+        lane.position.set(a.x,a.y,a.z);
+        lane.rotation.y=a.angle;
+        lane.updateMatrix();
+        lane.updateMatrixWorld(true);
+      }
       for(const [i,child] of lane.children.entries()){
         if(child.userData.flag)child.position.x=.04*Math.sin(time*2.8+i);
         if(child.isSprite)child.visible=d<42;
