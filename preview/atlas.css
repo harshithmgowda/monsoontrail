@@ -1,0 +1,46 @@
+#veil.atlas article{display:block;width:100vw;height:100dvh;max-width:none;max-height:none;padding:0;background:#051d25}
+.atlas .mapFrame{height:100%;color:#ffe4a8;text-shadow:0 1px 3px #000;font:clamp(12px,1vw,18px) Georgia;text-align:left}
+.mapFrame #atlas{cursor:crosshair}
+.mapFrame #atlas:active{cursor:grabbing}
+.mapFrame svg{width:1.28em;height:1.28em;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linejoin:round;stroke-linecap:round}
+.mapFrame button,.mapFrame summary{margin:0;cursor:pointer;width:auto;text-transform:none;background:none;border:none;font:inherit;letter-spacing:0;color:#ffedca;padding:0}
+.mapFrame button:hover,.mapFrame summary:hover,.mapFrame button:focus-visible{background:#a369193d;color:#ffc455}
+#mapTabs,#atlasFoot,#routeBox,#atlasLegend,#zoomKeys,#centerMap{position:absolute;background:linear-gradient(120deg,#10100df5,#050907e8);border:1px solid #a78648;box-shadow:0 3px 14px #0009,inset 0 0 0 3px #111009;border-radius:5px}
+#mapTabs,#atlasFoot{display:flex;align-items:stretch;white-space:nowrap}
+#mapTabs{top:-2px;left:50%;transform:translateX(-50%);font:bold clamp(14px,1.32vw,22px) Georgia}
+#mapTabs button{display:flex;align-items:center;justify-content:center;gap:.64em;padding:.55em 2vw;border-radius:0;border-right:1px solid #ad86384d}
+#mapTabs button:is(:first-child,:last-child){padding:.4em .85em;color:#edc987}
+#mapTabs button:nth-child(2){background:linear-gradient(0deg,#91530ad9,transparent);color:#ffdb72;box-shadow:0 2px #ffbc34}
+#mapTabs button:nth-child(3) svg{color:#ffc9a1;background:#782217;border-radius:50%}
+#atlasLegend{bottom:18%;left:1.15%;padding:.6em 1em;width:max-content;max-height:49%;overflow:auto}
+#atlasLegend summary{text-align:center;list-style:none;font-size:1.18em;font-weight:bold;color:#ffda93}
+#atlasLegend[open] summary{border-bottom:1px solid #83693a;padding-bottom:.4em;margin-bottom:.4em}
+#atlasLegend div{display:flex;align-items:center;gap:.8em;min-height:3.05vh;color:#fff2d7}
+#atlasLegend b{display:grid;place-items:center;width:1.6em;font-size:1.25em;color:#ffcf7f}
+#atlasLegend div:nth-of-type(7) b{color:#ffbc00;text-shadow:0 0 7px orange}
+#atlasLegend div:nth-of-type(9) b{color:white}
+#atlasLegend div:last-child b{color:#5aabff}
+#atlasFoot{right:1.2%;bottom:2.4%;align-items:center;padding:0 .6em}
+#atlasFoot>*{padding:.7em 1em}
+#atlasFoot kbd{border:1px solid #d9b371;border-radius:3px;padding:1px 4px;font:inherit}
+#zoomKeys,#centerMap{right:1.6%;bottom:29%;margin:0}
+#centerMap{display:grid;place-items:center;bottom:calc(29% - 48px);width:41px;height:40px;font-size:20px}
+#routeBox{right:1.2%;top:9%;max-width:24vw;font-size:clamp(12px,1vw,17px)}
+#routeBox summary{padding:.5em .85em;color:#ffda80}
+#routeBox small{display:none}
+#routeBox[open]{padding:.8em;width:22em}
+#routeBox p{margin:.6em 0;color:#fff0c8;font:inherit}
+#routeBox #mapbar{margin:.7em 0 0}
+@media(max-width:850px),(max-height:560px){
+ #mapTabs button{padding:.55em 1.25vw;gap:.3em}
+ #atlasLegend{font-size:11px;bottom:16%;padding:.5em}
+ #routeBox{top:13%}
+ #routeBox[open]{max-width:60%;max-height:70%;overflow:auto;z-index:2}
+ #atlasFoot>*{padding:.55em}
+}
+@media(max-width:620px){
+ #mapTabs span,#atlasFoot span{display:none}
+ #mapTabs button{padding:.7em 3vw}
+ #atlasFoot{bottom:1%}
+ #routeBox{top:8%;max-width:40%}
+}

@@ -1615,17 +1615,11 @@ function updateRadar(goal, dt, moving, fast) {
   $("coords").textContent = "X " + x.toFixed(1) + "   Z " + z.toFixed(1);
 }
 
+import {atlasUI,terrain,crest,compass} from "./systems/atlas.js";
 function atlas() {
   panel(
     "Atlas of Bharat",
-    `<div class="mapGuide"><small>The Monsoon Trail</small><h2>Atlas of Bharat</h2>
-      <section><small id="mapKind"></small><h3 id="mapName"></h3><p id="mapTask"></p>
-        <strong id="mapDistance"></strong></section>
-      <div class="cartKey"><span>▲ &nbsp; Veer</span><span>◆ &nbsp; Mission</span><span>✕ &nbsp; Waypoint</span><span>◇ &nbsp; Settlement</span><span>✦ &nbsp; Landmark</span><span>● &nbsp; Transport</span></div>
-      <div id="mapbar"></div>
-      <p class="mapHelp">Drag to pan · Scroll to zoom<br>Click the map to mark a place.</p></div>
-      <div class="mapFrame"><canvas id="atlas" width="1250" height="850" aria-label="World map"></canvas>
-      <div id="zoomKeys"></div></div>`,
+    atlasUI(),
     null,
   );
   $("veil").className = "atlas";
@@ -1637,56 +1631,45 @@ function atlas() {
   chart ??= terrainChart();
   let x = p.x,
     z = p.z,
-    k = 5,
+    k = .2125,
     down;
+  x=400;z=0;
+  const pages=[atlas,()=>storyEngine.openJournal("missions"),inventory,character,()=>storyEngine.openJournal("discoveries")];
+  const tabs=$("mapTabs").children;
+  pages.forEach((fn,i)=>tabs[i+1].onclick=fn);
+  tabs[0].onclick=pages[4];tabs[6].onclick=pages[1];
+  $("exitMap").onclick=close;
+  $("removePin").onclick=()=>{pin=null;lastRoute="";save();draw()};
+  $("centerMap").onclick=()=>{x=p.x;z=p.z;k=6;draw()};
+  $("atlasLegend").open=innerWidth>700 && innerHeight>500;
   function draw() {
     const w = clamp(Math.round(850*c.clientWidth / Math.max(1,c.clientHeight)), 320, 3300);
     if (c.width !== w) c.width = w;
     x = w/k >= 4800 ? 400 : clamp(x, -2000 + w/2/k, 2800 - w/2/k);
     z = k < .2125 ? 0 : clamp(z, -2000 + 425 / k, 2000 - 425 / k);
     a.setTransform(k, 0, 0, k, w/2 - x * k, 425 - z * k);
-    // RDR2-inspired antique sepia-parchment map canvas
-    a.fillStyle = "#244f55";
-    a.fillRect(-16000, -16000, 32000, 32000);
-    country ??= worldChart();
-    a.drawImage(country, -2000, -2000, 4800, 4000);
-    a.drawImage(chart, -110, -85, 250, 170);
-    // Reveal the explored cells with soft edges.
-    a.save();
-    a.resetTransform();
-    a.filter="blur(16px)";
-    a.fillStyle = "rgba(23,28,16,0.17)";
-    a.beginPath();
-    for (let i = -16; i < 23; i++)
-      for (let j = -16; j < 16; j++)
-        if (!p.explored[i + "," + j] && abs((i+.5)*125-x) < w/(2*k)+125 && abs((j+.5)*125-z) < 425/k+125) a.rect((i*125-x)*k+w/2,(j*125-z)*k+425,125*k,125*k);
-    a.fill();
-    a.filter = "none";
-    const mv = a.createRadialGradient(w/2,425,250,w/2,425,hypot(w/2,425));
-    mv.addColorStop(0,"#fff2b900");
-    mv.addColorStop(1,"#17120791");
-    a.fillStyle = mv;
-    a.fillRect(0,0,w,850);
-    a.strokeStyle = "#e6c78daa"; a.lineWidth = 2; a.strokeRect(10, 10, w-20, 830);
-    a.strokeStyle = "#432b1a9a"; a.lineWidth = 1; a.strokeRect(16,16,w-32,818);
-    // Subtle antique compass rose in top-left corner
-    a.translate(78,78);
-    a.fillStyle="#082120db";a.beginPath();a.arc(0,0,54,0,2*PI);a.fill();
-    a.strokeStyle = "#f2dfb0cc"; a.fillStyle = "#f2dfb0cc"; a.lineWidth = 1.4;
-    a.beginPath(); a.arc(0, 0, 32, 0, PI * 2); a.stroke();
-    a.beginPath(); a.arc(0, 0, 26, 0, PI * 2); a.stroke();
-    for (let r = 0; r < 8; r++) {
-      const ang = (r * PI) / 4, len = r % 2 ? 18 : 29;
-      a.beginPath();
-      a.moveTo(0, 0);
-      a.lineTo(sin(ang) * len, -cos(ang) * len);
-      a.lineTo(sin(ang + 0.25) * 7, -cos(ang + 0.25) * 7);
-      a.closePath();
-      a.fillStyle = r === 0 ? "#c83226" : r % 2 ? "#b69560" : "#f5e3b5";
-      a.fill();
+    a.fillStyle="#052531";
+    a.fillRect(-16000,-16000,32000,32000);
+    if(terrain.naturalWidth){
+      // Register the illustration to the coast and island centres in world metres.
+      const left=-2640, width=6200;
+      a.drawImage(terrain,left,-2000,width,4000);
+      for(const edge of [left,left+width]){
+        a.save();a.translate(2*edge,0);a.scale(-1,1);
+        a.drawImage(terrain,left,-2000,width,4000);a.restore();
+      }
+    }else{
+      country??=worldChart();
+      a.drawImage(country,-2000,-2000,4800,4000);
     }
-    a.font = "bold 14px Georgia"; a.textAlign = "center"; a.fillStyle = "#fff1ca";
-    a.fillText("N", 0, -37);
+    if(k>.9){
+      a.save();a.globalAlpha=clamp((k-.9)/1.4,0,1);
+      a.drawImage(chart,-110,-85,250,170);a.restore();
+    }
+    a.save();a.resetTransform();
+    const mv=a.createRadialGradient(w/2,425,210,w/2,425,hypot(w/2,425));
+    mv.addColorStop(0,"#00000000");mv.addColorStop(1,"#020c0f8a");
+    a.fillStyle=mv;a.fillRect(0,0,w,850);
     a.restore();
     function label(s, u, v, size = 18, color = "#24150a", tracked = false, halo = "#f3e2b7d9") {
       a.textAlign = "center";
@@ -1715,12 +1698,13 @@ function atlas() {
         a.fillText(s, u, v);
       }
     }
-    // Draw RDR2 double-inked road & dashed sea-lane networks
+    // Render the route graph in world coordinates.
     a.save();
     for (let [u, v, w, h2] of lanes) {
       const isSea = seaLanes.some(
         (sl) => sl[0] === u && sl[1] === v && sl[2] === w && sl[3] === h2,
       );
+      if(k<.65 && hypot(u-w,v-h2)<100)continue;
       a.beginPath();
       a.moveTo(u, v);
       a.lineTo(w, h2);
@@ -1729,7 +1713,7 @@ function atlas() {
       a.lineWidth = (isSea ? 2.0 : 4.4) / k;
       a.stroke();
       if (!isSea) {
-        a.strokeStyle = "#efe0b4";
+        a.strokeStyle = "#d1a16a";
         a.lineWidth = 2.0 / k;
         a.stroke();
       }
@@ -1750,26 +1734,34 @@ function atlas() {
       }
       a.lineJoin = a.lineCap = "round";
       a.lineWidth = 8/k; a.strokeStyle = "#2c160c"; a.stroke();
-      a.lineWidth = 4.6/k; a.strokeStyle = pin ? "#e5462b" : "#ffc545"; a.stroke();
+      a.shadowColor="#ff8200";a.shadowBlur=8;a.lineWidth=4/k; a.strokeStyle="#ffc43e"; a.stroke();
       $("mapDistance").textContent = (meters > 999 ? (meters/1000).toFixed(2)+" km" : Math.round(meters)+" m")+"  ·  Estimated route";
     }
     a.restore();
-    const used = [[12,12,139,139],[w-94,684,w,850]];
+    const used = [[0,0,176,187],[w-75,505,w,690],[0,0,w,52],[w-420,788,w,850],[0,770,234,850]];
+    for(const id of ["atlasLegend","routeBox"]){
+      const r=$(id).getBoundingClientRect(),f=850/c.clientHeight;
+      used.push([r.left*f,r.top*f,r.right*f,r.bottom*f]);
+    }
     function reserve(u,v,dx,dy){
       const X=w/2+(u-x)*k,Y=425+(v-z)*k;
       if (X+dx<0 || X-dx>w || Y+dy<0 || Y-dy>850) return;
       used.push([X-dx,Y-dy,X+dx,Y+dy]);
     }
-    function place(name,u,v,size=19,ink="#311909",paper="#f7e7b8",gap=20){
+    function place(name,u,v,size=19,ink="#311909",paper="#f7e7b8",gap=20,loc=null){
       a.save();a.resetTransform();a.font="bold "+size+"px Georgia";
       const half=a.measureText(name).width/2+6;
       const X=w/2+(u-x)*k, Y=425+(v-z)*k;
-      for(const dy of [-gap,gap, -gap-19,gap+19]){
+      for(const dy of [-gap,gap,-gap-22,gap+22,-gap-45,gap+45]){
+        const badge=loc && dy<0 && k<1;
+        const extra=badge?25:0;
         const t=Y+dy-size*.55, b=Y+dy+size*.55;
-        if (X-half<20 || X+half>w-20 || t<20 || b>828 ||
-          used.some(([l,top,r,bot])=>X-half<r && X+half>l && t<bot && b>top)) continue;
-        used.push([X-half,t,X+half,b]);
-        a.fillStyle=paper; a.beginPath();a.roundRect(X-half,t,2*half,b-t,3);a.fill();
+        if (X-half<20 || X+half>w-20 || t-extra<20 || b>828 ||
+          used.some(([l,top,r,bot])=>X-half<r && X+half>l && t-extra<bot && b>top)) continue;
+        used.push([X-half,t-extra,X+half,b]);
+        if(badge)crest(a,loc,X,t-10);
+        a.strokeStyle="#9f7436";a.lineWidth=1.3;
+        a.fillStyle=paper; a.beginPath();a.roundRect(X-half,t,2*half,b-t,3);a.fill();a.stroke();
         a.fillStyle=ink; a.textAlign="center";a.fillText(name,X,Y+dy+size*.34);break;
       }
       a.restore();
@@ -1777,7 +1769,7 @@ function atlas() {
     reserve(p.x,p.z,17,18);
     if (mission) reserve(mission.x,mission.z,15,15);
     if (pin) reserve(pin.x,pin.z,15,15);
-    if (mission) place(mission.label || mission.name, mission.x,mission.z,22,"#ffdc78","#241909f5",33);
+    if (mission) place(mission.npc || mission.label || mission.name || "Mission", mission.x,mission.z,22,"#ffdc78","#241909f5",33);
     if (pin) place(pin.name || "Waypoint",pin.x,pin.z,20,"#ffddd0","#702e21",31);
     const points = [];
     for(const loc of camps.slice(8)){
@@ -1791,18 +1783,18 @@ function atlas() {
     }
     for(const [loc,symbol,color] of points){
       if (mission && hypot(loc.x-mission.x,loc.z-mission.z)*k<23) continue;
-      label(symbol,loc.x,loc.z+7/k,23,color);
+      if(k<.5 && loc.id===39)continue;
+      label(symbol,loc.x,loc.z+6/k,23,"#ffe3a4",false,"#221607");
       reserve(loc.x,loc.z,10,11);
     }
     for(const [loc] of points) {
       if (mission && hypot(loc.x-mission.x,loc.z-mission.z)*k<23) continue;
       if (pin && pin.x===loc.x && pin.z===loc.z) continue;
-      place(loc.name,loc.x,loc.z,k<1?17:19,"#291d0b","#fbeac5d9",24);
+      if(k<.5 && loc.id===39)continue;
+      place(loc.name,loc.x,loc.z,k<1?15:19,"#241500","#fae9bfef",25,loc);
     }
     if(k<1){
       label("ARABIAN SEA",-1220,-636,18,"#c3dfde",true,"#102c30aa");
-      place("SAHYADRI",560,-1060,20,"#2e2718","#fff2c983");
-      place("VIJAYANAGARA",890,530,20,"#2e2718","#fff2c983");
     } else if(k<8) {
       label("Arabian Sea",-82,35,20,"#d9f4ef",true,"#143235bb");
       place("MALABAR",-24,-33,20,"#3b2815","#fef1d582");
@@ -1810,6 +1802,7 @@ function atlas() {
       place("VIJAYANAGARA",92,-32,20,"#3b2815","#fef1d582");
     }
     for (let [i, t] of [p.horse, p.boat].entries()) {
+      if(k<1)continue;
       label("●", t.x, t.z, 24, "#186893");
       if (k >= 7) place(i ? "Boat" : "Horse", t.x, t.z);
     }
@@ -1822,18 +1815,31 @@ function atlas() {
       for (const en of mk.enemies) label("●", en.x, en.z, 18, en.isGuard ? "#1d4ed8" : "#dc2626");
       for (const ob of mk.objects) label("◎", ob.x, ob.z, 22, "#eab308");
     }
-    if (mission) label("◆",mission.x,mission.z+10/k,37,"#ffd259",false,"#42200b");
+    if (mission) {
+      const nearby=Math.hypot(mission.x-p.x,mission.z-p.z)*k<24;
+      a.save();
+      a.shadowColor="#ff9700";a.shadowBlur=12;
+      label("◆",mission.x,mission.z+(nearby?14:10)/k,nearby?54:37,"#ffd259",false,"#42200b");
+      a.restore();
+    }
     if (pin) label("✕", pin.x, pin.z + 9 / k, 31, "#ab2412");
     a.save();
     a.translate(p.x, p.z);
     a.rotate(yaw);
-    label("▲", 0, 8 / k, 29, "#0a2128");
+    label("▲", 0, 8 / k, 27, "#14345b",false,"#fff4cf");
     a.restore();
     a.resetTransform();
-    const units = [1,2,5,10,20,50,100,200,500,1000].find(d=>d*k>=72) || 1000;
-    a.fillStyle="#081f1cf2";a.fillRect(25,778,units*k+32,44);
-    a.fillStyle="#ffe4ac";a.font="17px Georgia";a.textAlign="left";a.fillText(units+" m",41,800);
-    a.fillRect(41,810,units*k,2);
+    compass(a);
+    const units=[1,2,5,10,20,50,100,200,500,1000].find(d=>d*k>=120)||1000;
+    const length=units*k;
+    a.fillStyle="#090b09ed";a.strokeStyle="#c19758";a.lineWidth=1;
+    a.beginPath();a.roundRect(16,783,length+46,47,5);a.fill();a.stroke();
+    a.fillStyle="#ffe4ac";a.font="bold 14px Georgia";a.textAlign="center";
+    a.fillRect(39,815,length,2);
+    for(const f of [0,.5,1]){
+      a.fillRect(39+length*f,811,2,9);
+      a.fillText(f===0?"0":units*f>=1000?units*f/1000+" km":units*f+" m",39+length*f,806);
+    }
   }
   const fitWorld = () => Math.min(c.width/4800,850/4000);
   function zoom(m, dx=0,dy=0) {
@@ -1849,8 +1855,10 @@ function atlas() {
     const delta=e.deltaY*(e.deltaMode===1?32:e.deltaMode===2?800:1);
     zoom(Math.pow(1.22,-clamp(delta/100,-1,1)),(e.offsetX/c.clientWidth-.5)*c.width,(e.offsetY/c.clientHeight-.5)*850);
   };
+  c.oncontextmenu=e=>{e.preventDefault();$("removePin").click()};
   c.onpointercancel = () => down = null;
   c.onpointerdown = (e) => {
+    if(e.button!==0)return;
     down = [e.clientX, e.clientY, x, z];
     c.setPointerCapture(e.pointerId);
   };
@@ -1926,6 +1934,8 @@ function atlas() {
     ["Return", close],
   ])
     button(s, f, "−+".includes(s) ? $("zoomKeys") : $("mapbar"));
+  if(!terrain.naturalWidth)terrain.addEventListener("load",()=>{if(c.isConnected)draw()},{once:true});
+  if(innerWidth/innerHeight<1.4)k=Math.min(.2125,850*c.clientWidth/c.clientHeight/4800);
   draw();
   const watch = new ResizeObserver(() => {
     if (c.isConnected && !$("veil").hidden) draw();
@@ -9465,6 +9475,9 @@ onkeydown = (e) => {
     return;
   }
   if (!active) {
+    if($("veil").className==="atlas" && !$("veil").hidden && (k==="q"||k==="e")){
+      $("mapTabs").children[k==="q"?0:6].click();return;
+    }
     if(k==="k" && $("keyGuide") && !$("veil").hidden)return close();
     if ($("veil").className === "paused" && !$("veil").hidden) {
       if (k === "m") return atlas();
