@@ -23,6 +23,9 @@ const {pathToFileURL} = require("node:url");
     });
     const run=(s)=>page.evaluate(s);
     const shot=async s=>{await page.waitForTimeout(820);await page.screenshot({path:"review-"+s+".jpg",quality:92})};
+    if(process.argv.includes("--look"))await page.addInitScript(()=>{
+      HTMLCanvasElement.prototype.requestPointerLock=()=>Promise.reject(new Error("Capture unavailable"));
+    });
     await page.goto(pathToFileURL("preview/index.html").href);
     await page.waitForSelector("#buttons button",{state:"attached"});
     await run("document.querySelector('#buttons button:nth-child(2)').click()");
@@ -56,6 +59,22 @@ const {pathToFileURL} = require("node:url");
     await run("tick(2)");
     assert.match(await run("kit.textContent"),/Bare hands/);
     await shot("unarmed");
+    assert(await page.locator("#objective .journalHint").isVisible());
+    assert.match(await run("objective.textContent"),/J Journal/);
+    if(process.argv.includes("--look")){
+      assert(await run("!document.pointerLockElement"));
+      await page.mouse.move(420,320);
+      await run("tick(5)");
+      const before=await run("nav.innerHTML");
+      await page.mouse.move(745,320,{steps:5});
+      await run("tick(5)");
+      assert.notEqual(await run("nav.innerHTML"),before);
+      await run("key('j')");
+      assert(await page.locator("#storyUI").isVisible());
+      assert.deepEqual(errors,[]);
+      console.log("Mouse look before click and J journal passed");
+      return;
+    }
     await run("window.scrollGear=(deltaY)=>window.dispatchEvent(new WheelEvent('wheel',{deltaY}));scrollGear(2);tick()");
     assert.match(await run("kit.textContent"),/Bare hands/);
     await run("for(let i=0;i<25;i++)scrollGear(6);tick()");
@@ -81,6 +100,44 @@ const {pathToFileURL} = require("node:url");
     assert.equal(await run("JSON.parse(localStorage.trail1).pin"),null);
     await run("onkeydown({key:'w'});tick(14);onkeyup({key:'w'});tick()");
     console.log(await run("[objective.innerText,hint.textContent]"));
+    assert(await run("!film.hidden"));
+    await shot("alarm");
+    await run("key(' ')");
+    await shot("lantern-choice");
+    const miss=process.argv.includes("--miss");
+    const choice=(miss || process.argv.includes("--chase"))?0:process.argv.includes("--rescue")?1:2;
+    await run("document.querySelectorAll('article button')["+choice+"].click();tick()");
+    if(choice!==2){
+      const walk=n=>run("onkeydown({key:'w'});tick("+n+");onkeyup({key:'w'});tick()");
+      if(miss){
+        await run("tick(145)");
+        assert.match(await run("objective.innerText"),/Recover the seal/);
+        await run("onkeydown({key:'shift'});onkeydown({key:'w'});tick(99);onkeyup({key:'w'});onkeyup({key:'shift'});tick(17)");
+        console.log(await run("[hint.textContent,kit.textContent]"));
+        await run("key('e');tick()");
+        assert.equal(await run("JSON.parse(localStorage.trail1).story.market.outcome"),"recovered");
+        assert.deepEqual(errors,[]);
+        return;
+      }
+      if(!choice){
+        await run("onkeydown({key:'shift'});onkeydown({key:'w'});tick(14)");
+        await shot("chase");
+        await run("tick(78);onkeyup({key:'w'});onkeyup({key:'shift'});tick()");
+      }else{
+        await walk(33);
+        await shot("rescue");
+        await run("key('e');tick()");
+        await walk(78);
+      }
+      assert(await run("!film.hidden"));
+      await run("key(' ');tick(2)");
+      const state=await run("JSON.parse(localStorage.trail1)");
+      console.log(state.story.market,state.silver,state.honor,await run("objective.innerText"));
+      assert.equal(state.story.market.outcome,choice?"rescued":"caught");
+      if(!choice)assert(state.saddle);
+      assert.deepEqual(errors,[]);
+      return;
+    }
     await shot("play");
     await run("key('e');tick()");
     await shot("conversation");

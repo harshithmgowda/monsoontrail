@@ -818,11 +818,20 @@ float pockets=path*smoothstep(.64,.91,pool)*smoothstep(.94,.999,vWNorm.y);
 float wetEdge=max(max(wet*(.54+.46*pockets),shore*.88),pockets*.34);
 vec3 grassCol=grass*mix(vec3(.77,.85,.53),vec3(.63,.99,.59),patchiness)*macro*microGrain;
 vec3 soilCol=soil*vec3(1.12,1.045,.97)*macro*microGrain;
-if(wp.x>145. && wp.x<1420. && abs(wp.y)<5.){
+// Continue the wheel ruts through the port and the temple avenue.
+if(wp.x> -36. && wp.x<1420. && abs(wp.y)<5. && path>.05){
   float offset=.13*sin(wp.x*.33)+.18*sin(wp.x*.095)+.17*(detail.r-.45);
   float track=1.-smoothstep(.052,.24,abs(abs(wp.y-offset)-1.06));
   float worn=smoothstep(.0,.7,soil.r+.23);
-  soilCol*=.93+.13*detail.r-.32*track*worn;
+  float rut=track*worn;
+  float verge=smoothstep(1.7,4.2,abs(wp.y-offset));
+  soilCol*=.93+.13*detail.r-.32*rut;
+  soilCol=mix(soilCol,grassCol,verge*.38*detail.g);
+  if(wp.x<90.) {
+    float shade=.5+.25*sin(wp.x*1.6+detail.g*5.)+.25*sin(wp.y*3.7+wp.x*.42+microA);
+    soilCol*=mix(vec3(.70,.75,.81),vec3(1.08,1.03,.96),smoothstep(.15,.78,shade));
+    wetEdge=max(wetEdge,rut*(.22+.52*wet));
+  }
   wetEdge=max(wetEdge,track*(.19+.53*wet));
 }
 vec3 rockCol=mineral*(.62+detail*2.55)*vec3(.92,.87,.80)*(0.90+0.12*sin(vWPos.y*6.2+microA*1.5));
@@ -2628,9 +2637,9 @@ function neighbors() {
       "Ravi",
       0x335549,
       -18,
-      3,
+      3.98,
       -6,
-      3,
+      3.98,
       "My loom has been quiet since the toll gates closed.",
     ],
     [
@@ -7740,7 +7749,7 @@ function world() {
   expansion.buildWorld();
   storyEngine = createStoryEngine({
     T, scene, group, floor, height, dist, say, panel, button, close, save,
-    honor, chime, tone, person,
+    honor, chime, tone, person, makeMount:mount, woodMaps:archTex.wood, weave:getWeave(),
     takePhoto,
     homeZ: homeZ(),
     getYaw: () => yaw,
@@ -7762,7 +7771,10 @@ function world() {
     setPin: (v) => { pin = v; lastRoute = ""; },
     getTime: () => time,
     getCam: () => cam,
-    setCut: (v) => { cut = v; },
+    setCut: (v) => {
+      cut = v;
+      if (!v && !storyEngine?.isOverlayOpen()) lock();
+    },
     setMode: (m) => {
       p.mode = m;
       if (m === "boat" || m === "horse") Object.assign(p[m], {x:p.x, z:p.z});
@@ -7796,7 +7808,7 @@ function world() {
       hero.rotation.y = PI - hyaw;
       eyeSmooth = -100;
     },
-    getGameState: () => ({ active, quality, saveKey }),
+    getGameState: () => ({ active, quality, saveKey,forward:!!keys.w }),
     onJournalOpen: () => {},
   });
   let drops = [];
@@ -8485,6 +8497,10 @@ function templeLane(x) {
 }
 function updateMarkup(id,html){
   const node=$(id);
+  if(id==="objective"){
+    const unread=p.story?.journalUnread;
+    html+='<div class="journalHint"><kbd>J</kbd> Journal'+(unread?' · New entry':'')+'</div>';
+  }
   if(node.lastMarkup!==html){
     node.innerHTML=html;
     node.lastMarkup=html;
@@ -8658,6 +8674,10 @@ function loop(now) {
         !(abs(abs(x - 310) - 4) < 0.94 && abs(abs(z + 220) - 4) < 0.94) &&
         z > -224.1
       );
+    const market=p.story?.market;
+    if(p.story?.activeMissionId==="c1_m1" && market && !market.outcome &&
+      (market.stage==="choice" || market.stage==="rescue" || market.stage==="escort") &&
+      abs(x+16)<(ride?1.8:1.52) && abs(z-2.65)<(ride?1.32:1.07))return false;
     let y = floor(x, z);
     return (
       !(ride && abs(x - 37) < 6.45 && abs(abs(z - 48) - 2.44) < 0.32) &&
@@ -8960,10 +8980,9 @@ function loop(now) {
   updateMarkup("nav",compassHTML);
   if (!p.vault) {
     const sm = storyEngine?.getActiveHudMission();
-    const unread = p.story?.journalUnread ? " · 📜" : "";
     const missionHTML = sm
-      ? "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + (sm.total ? " · " + sm.step + "/" + sm.total : "") + unread + "</small>" + sm.title + "<div style='font:12px Georgia;color:#e8d8b6;margin-top:2px'>" + sm.obj + "</div>" + (sm.optional ? "<div class='optHud'>◇ Optional · " + sm.optional + "</div>" : "")
-      : "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + unread + "</small>" + (pin ? "Custom marker" : objective());
+      ? "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + (sm.total ? " · " + sm.step + "/" + sm.total : "") + "</small>" + sm.title + "<div style='font:12px Georgia;color:#e8d8b6;margin-top:2px'>" + sm.obj + "</div>" + (sm.optional ? "<div class='optHud'>◇ " + (sm.live ? "" : "Optional · ") + sm.optional + "</div>" : "")
+      : "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + "</small>" + (pin ? "Custom marker" : objective());
     updateMarkup("objective",missionHTML);
   }
   $("hint").textContent = focus ? "E   ·   " + focus[0] : "";
@@ -9385,7 +9404,7 @@ function toolsTick(dt, now) {
   }
   $("meter").textContent =
     clockText() + " · " + weather + " · " + (prefs.fps ? fps + " FPS · " : "") +
-    (document.pointerLockElement ? "Mouse captured" : "Click to capture mouse");
+    (document.pointerLockElement ? "Mouse captured" : "Mouse look · WASD to move");
 }
 onresize = resize;
 oncontextmenu = (e) => {
@@ -9448,7 +9467,11 @@ onpointermove = (e) => {
     }
     return;
   }
-  if (document.pointerLockElement || drag || aiming) {
+  // Automatic video endings can outlast the browser's activation window.
+  // Use ordinary mouse motion until the next gameplay gesture can capture it.
+  if (storyEngine?.isOverlayOpen() || !$("veil").hidden) return;
+  const overWorld = e.pointerType==="mouse" && e.target===renderer.domElement;
+  if (document.pointerLockElement || drag || aiming || overWorld) {
     const sens = aiming ? 0.52 : 1.0;
     panX += e.movementX * prefs.look * 0.001 * sens;
     panY += e.movementY * prefs.look * 0.001 * sens;
@@ -9521,6 +9544,7 @@ onkeydown = (e) => {
   if (k === "escape") return pause();
   if (wheel) return;
   if(k==="k")return controls(close);
+  if (e.isTrusted && ["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"].includes(k)) lock();
   keys[k] = 1;
   if (k === "z") setAim(!aiming);
   if (k === "q") {

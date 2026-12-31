@@ -61,6 +61,7 @@ const {pathToFileURL}=require("node:url");
         }
         const clip=document.querySelector("#cutVideo video[src]")?.getAttribute('src') || (!film.hidden ? "engine:"+o.id:null);
         skip();
+        if(o.id==="c1m1_explore")document.querySelectorAll("article button")[2].click();
         return {s:state().story,clip,hint:hint.textContent};
       },obj);
       if(result.clip)seen.push(result.clip);

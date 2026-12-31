@@ -1,0 +1,129 @@
+import {mergeGeometries} from "three/examples/jsm/utils/BufferGeometryUtils.js";
+// The festival shares the existing port, road, character rigs and world clock.
+export function marketScene(api){
+  const {T,scene,floor,group}=api;
+  const fair=group(scene,-22,0,0), cart=group(scene,-16,floor(-16,2.65),2.65);
+  const wood=new T.MeshStandardMaterial({...api.woodMaps,color:0xa97549,roughness:.85});
+  const brass=new T.MeshStandardMaterial({color:0xe3a949,metalness:.55});
+  const ember=new T.MeshBasicMaterial({color:0xffdd87});
+  const cube=new T.BoxGeometry(), orb=new T.SphereGeometry(1,10,7);
+  function part(parent,geo,mat,x,y,z,w=1,h=1,d=1){
+    const m=new T.Mesh(geo,mat);
+    m.position.set(x,y,z);m.scale.set(w,h,d);
+    m.castShadow=m.receiveShadow=mat!==ember;
+    parent.add(m);
+    return m;
+  }
+  const batches=new Map(), temp=new T.Object3D();
+  function instance(mat,x,y,z,w,h,d,roll=0){
+    if(!batches.has(mat))batches.set(mat,[]);
+    temp.position.set(x,y,z);temp.scale.set(w,h,d);temp.rotation.z=roll;temp.updateMatrix();
+    batches.get(mat).push(temp.matrix.clone());
+  }
+  const cloth=[0xb62c1e,0xf19a26,0x18786c,0xf9c756].map(color=>new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:.97}));
+  const flagGeo=new T.BufferGeometry();
+  flagGeo.setAttribute("position",new T.Float32BufferAttribute([0,0,-.5,0,0,.5,.15,-1,0],3));
+  flagGeo.computeVertexNormals();
+  const lantern=new T.CylinderGeometry(.78,.78,1,8);
+  for(let i=0;i<5;i++){
+    const x=-10+i*5.6,y=floor(x-22,0)+5.55;
+    for(const side of [-1,1]){
+      const z=side*4.25, ground=floor(x-22,z);
+      instance(wood,x,(y+ground)/2,z,.105,y-ground,.105);
+      instance(brass,x,y,z,.17,.21,.17);
+    }
+    for(let j=0;j<23;j++){
+      const z=(j-11)*.37,h=y-.85+.047*z*z;
+      instance(wood,x,h,z,.026,.026,.39);
+      if(j%6===5){
+        instance(ember,x,h-.35,z,.185,.42,.185);
+        for(const side of [-1,1])instance(brass,x,h-.35+.22*side,z,.32,.055,.32);
+      }else instance(cloth[(i+j)%4],x,h,z,1,.48+.13*Math.sin(j*2),.33);
+    }
+  }
+  const flags=[];
+  for(const [mat,matrices] of batches){
+    const flag=cloth.includes(mat);
+    const m=new T.InstancedMesh(flag?flagGeo:mat===ember?lantern:cube,mat,matrices.length);
+    matrices.forEach((a,i)=>m.setMatrixAt(i,a));
+    fair.add(m);
+    if(flag)flags.push(m);
+  }
+  const bed=group(cart,0,.5,0);
+  bed.rotation.x=-.53;
+  for(let j=-2;j<=2;j++)part(bed,cube,wood,0,0,j*.25,2.5,.12,.23);
+  for(const side of [-1,1]){
+    part(bed,cube,wood,1.38,.12,side*.48,2,.09,.09);
+    const wheel=group(bed,0,0,side*.75);
+    part(wheel,new T.TorusGeometry(.59,.067,6,22),wood,0,0,0);
+    for(let i=0;i<5;i++)part(wheel,cube,wood,0,0,0,1.14,.052,.05).rotation.z=i*Math.PI/5;
+    part(wheel,orb,brass,0,0,0,.13,.13,.14);
+  }
+  // Bound jute bundles with folded ends and coir lashings.
+  const jute=new T.MeshStandardMaterial({color:0xb68b5a,map:api.weave,roughness:1});
+  const cord=new T.MeshStandardMaterial({color:0x4c3422,roughness:1});
+  const tie=new T.TorusGeometry(.25,.018,5,16);
+  for(let i=0;i<4;i++){
+    const sack=group(bed,-.89+i*.53,.26,-.06);
+    sack.rotation.y=.08*Math.sin(i*5);
+    part(sack,orb,jute,0,0,0,.295,.264,.55);
+    for(const z of [-.21,.21])part(sack,tie,cord,0,0,z,1.08,.99,1);
+    part(sack,cube,jute,0,0,.54,.24,.09,.1);
+  }
+  // Bake rigid parts in bed space, preserving the tilt animation and materials.
+  bed.updateWorldMatrix(true,true);
+  const inverse=bed.matrixWorld.clone().invert(),parts=new Map();
+  bed.traverse(o=>{
+    if(!o.isMesh)return;
+    const g=o.geometry.clone().applyMatrix4(new T.Matrix4().multiplyMatrices(inverse,o.matrixWorld));
+    if(!parts.has(o.material))parts.set(o.material,[]);
+    parts.get(o.material).push(g);
+  });
+  bed.clear();
+  for(const [material,pieces] of parts)part(bed,mergeGeometries(pieces),material,0,0,0);
+  const shadow=new T.MeshBasicMaterial({transparent:true,opacity:.32,depthWrite:false,color:0x291605});
+  part(cart,orb,shadow,0,.035,0,1.62,.035,.96).castShadow=false;
+  let mare,rider,vendor;
+  const seal=part(scene,new T.TorusGeometry(.22,.055,8,20),brass,0,0,0);
+  const hide=()=>{
+    cart.visible=seal.visible=false;
+    if(mare)mare.visible=rider.visible=false;
+    if(vendor)vendor.visible=false;
+  };
+  hide();
+  return function update(p,state,time,dt){
+    fair.visible=!p.vault && Math.hypot(p.x+22,p.z)<105;
+    if(fair.visible)flags.forEach((o,i)=>o.position.x=.04*Math.sin(time*2.8+i));
+    hide();
+    if(!state)return;
+    const stage=state.stage;
+    cart.visible=fair.visible && stage!=="chase" && stage!=="lost";
+    bed.rotation.x=T.MathUtils.damp(bed.rotation.x,stage==="escort"?-.1:-.53,6,dt);
+    if(stage==="choice" || stage==="rescue" || stage==="escort"){
+      vendor??=api.person(0xe88621);
+      vendor.visible=true;vendor.cape.visible=false;
+      const x=state.vx??-16.9,z=state.vz??1.22;
+      vendor.position.set(x,floor(x,z)-(stage==="escort"?0:.20),z);
+      vendor.rotation.y=Math.atan2(p.x-x,p.z-z);
+      vendor.pose(time,stage==="escort"&&Math.hypot(p.x-x,p.z-z)>1.4 ? .8 : 0,false);
+      if(stage!=="escort")vendor.rotation.x=.24;
+      else vendor.rotation.x=0;
+    }
+    if(stage==="chase" || stage==="choice"){
+      mare??=api.makeMount();
+      rider??=api.person(0x863828);
+      const x=state.x??-11,y=floor(x,0);
+      mare.visible=rider.visible=true;rider.cape.visible=false;
+      mare.position.set(x,y,0);mare.rotation.y=Math.PI/2;
+      mare.animate(stage==="chase"?"run":"idle",stage==="chase" ? .49 : 3,dt);
+      rider.position.set(x,y+mare.seatHeight(),0);
+      rider.rotation.y=Math.PI/2;
+      rider.pose(time,0,true);
+    }
+    if(stage==="lost"){
+      seal.visible=true;
+      seal.position.set(64,floor(64,0)+.65+.06*Math.sin(time*3),0);
+      seal.rotation.y=time;
+    }
+  };
+}

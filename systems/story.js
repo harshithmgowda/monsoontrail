@@ -1,3 +1,4 @@
+import {marketScene} from "./market.js";
 // systems/story.js
 // Complete Story Mode engine for The Monsoon Trail: Echoes of Bharat
 // Data-driven 6 Chapters, 21 playable missions, branching reactive dialogue,
@@ -916,6 +917,105 @@ export function createStoryEngine(api) {
   } = api;
 
   let beacons = [];
+  const drawMarket=marketScene(api);
+  const incident=st=>st?.activeMissionId==="c1_m1" && st.market && !st.market.outcome ? st.market : null;
+  const riderPace=11.25;
+  function marketTarget(event){
+    const [x,z,label,text]={
+      choice:[-25.5,-2,"Festival alarm","E · Decide who to help at the market lantern"],
+      rescue:[-16.9,1.22,"Overturned cart","Reach the cart and press E to free the vendor"],
+      escort:event.waiting?[event.vx,event.vz,"Vendor","Return to the vendor to resume the escort"]:[-35,0,"Pier shelter","Lead the vendor west to the pier. Stay within 7 m."],
+      chase:[event.x,0,"Toll rider","Hold W + Shift to catch the rider before the temple"],
+      lost:[64,0,"Dropped seal","Recover the seal on the temple road with E"]
+    }[event.stage];
+    return {x,z,label,text,id:"market_"+event.stage,type:"market"};
+  }
+  function resolveMarket(outcome){
+    const p=ensure(),st=p.story,e=incident(st);
+    if(!e)return;
+    e.outcome=outcome;
+    const [silver,renown,line]={
+      rescued:[30,15,"The vendor slipped me a pouch of silver. Her mother once ferried Father across the backwaters."],
+      caught:[45,5,"I caught the toll rider. The seal bears a broken sun. His trail saddle now belongs to me."],
+      recovered:[12,2,"The rider escaped but dropped the seal. Someone has filed the sun in half."],
+      stayed:[0,0,"I stayed with Devendra. The ferry crew went to help the vendor."]
+    }[outcome];
+    if(outcome==="caught")p.saddle=true;
+    if(!st.marketRewarded){
+      p.silver+=silver;
+      if(renown)honor(renown,"Festival of Lights");
+      if(silver)st.marketRewarded=true;
+      if(silver)showToast("ach",outcome==="caught"?"Trail saddle earned":"The lantern road","+"+silver+" silver · +"+renown+" honor");
+    }
+    addJournalNote("The lantern road · "+outcome,line);
+    drawMarket(p,null,getTime(),0);
+    chime(740);
+    syncBeacons();save();
+    if(outcome==="caught" || outcome==="rescued"){
+      const caught=outcome==="caught";
+      const x=p.x,z=p.z,h=floor(x,z);
+      const line=caught?"The rider dropped his saddlebag. A broken sun on the seal… Devendra will know whose mark it is.":"She’s safe. Her mother ferried Father across these waters. I need to speak to Devendra.";
+      api.setHeroTransform(x,z,caught?-Math.PI/2:Math.PI/2);
+      playCutscene({eyebrow:caught?"King’s road · Seal recovered":"Malabar · Safe at the pier",
+        speaker:"Veer",line,dur:4.8,cam:[x+(caught?-3:3),h+2.25,z+2.3,x,h+(caught?1.85:1.32),z]},
+        ()=>say("Return to Devendra at the market lantern"));
+    }else say(outcome==="stayed"?"E · Speak to Devendra":"Return to Devendra at the market lantern");
+  }
+  function marketChoice(){
+    const e=incident(ensure().story);
+    if(!e || e.stage!=="choice")return;
+    panel("The lantern road","<p>A toll rider has taken Devendra’s seal. His horse knocked over a spice cart. A vendor is pinned beneath the shaft.</p><p>The ferry crew can help her, but the rider is heading for King’s Bridge.</p>",null);
+    const start=stage=>{
+      close();
+      e.stage=stage;
+      setPin(null);
+      if(stage==="chase"){
+        e.x=-11;e.ready=1.25;
+        api.setHeroTransform(-22,0,Math.PI/2);
+        setMode("horse");
+      }else{
+        api.setHeroTransform(-24,0,Math.PI/2);
+        setMode("foot");
+      }
+      syncBeacons();save();
+    };
+    button("Chase the rider · Win a trail saddle",()=>start("chase"));
+    button("Free the vendor · Earn 15 honor",()=>start("rescue"));
+    button("Stay with Devendra",()=>{close();setMode("foot");api.setHeroTransform(-25.5,-1.6,-Math.PI/2);resolveMarket("stayed")});
+  }
+  function marketTick(p,e,dt){
+    if(e.stage==="choice"){setFocus(["Choose who to help",marketChoice]);return;}
+    if(e.stage==="chase"){
+      if(e.ready>0){
+        if(api.getGameState().forward)e.ready=0;
+        else {e.ready=Math.max(0,e.ready-dt);return;}
+      }
+      e.x=Math.min(64,e.x+riderPace*dt);
+      if(p.mode==="horse" && Math.hypot(e.x-p.x,p.z)<3.3)return resolveMarket("caught");
+      if(e.x>=64){
+        e.stage="lost";syncBeacons();save();say("The rider dropped the seal near the temple");
+      }else if(beacons[0])beacons[0].mesh.position.set(e.x,floor(e.x,0),0);
+    }else if(e.stage==="escort"){
+      const gap=Math.hypot(p.x-e.vx,p.z-e.vz);
+      if(gap>7){
+        if(!e.waiting){e.waiting=true;syncBeacons();say("Return to the vendor");}
+        return;
+      }
+      if(e.waiting){e.waiting=false;syncBeacons();}
+      if(gap>1.35){
+        const step=Math.min(gap-1.35,dt*5.3)/gap;
+        e.vx+=(p.x-e.vx)*step;e.vz+=(p.z-e.vz)*step;
+      }
+      if(Math.hypot(e.vx+35,e.vz)<4 && Math.hypot(p.x+35,p.z)<3.5)resolveMarket("rescued");
+    }else if(dist(p,marketTarget(e))<2.9){
+      if(e.stage==="lost")setFocus(["Recover the seal",()=>resolveMarket("recovered")]);
+      else setFocus(["Lift the cart shaft",()=>{
+        e.stage="escort";e.vx=-16.9;e.vz=1.22;
+        api.setHeroTransform(p.x,p.z,-Math.PI/2);
+        syncBeacons();save();say("Walk west with the vendor");
+      }]);
+    }
+  }
   let devendraMesh = null;
   let toastTimer = null;
   let achQueue = [];
@@ -929,6 +1029,7 @@ export function createStoryEngine(api) {
   function currentObjective() {
     const st = getP()?.story;
     if (!st?.activeMissionId || st.mode === "freeroam") return null;
+    if(incident(st))return marketTarget(st.market);
     return missionById(st.activeMissionId)?.objectives.find(o => !o.optional && !st.completedObjectives[st.activeMissionId]?.includes(o.id));
   }
   function pendingOptionals(m, st) {
@@ -1136,6 +1237,7 @@ export function createStoryEngine(api) {
     const m = missionById(st.activeMissionId);
     const curObj = currentObjective();
     if (!curObj) return;
+    if(incident(st)){addBeacon(curObj,false);return;}
     if (curObj.id.startsWith("c1m1_")) spawnDevendra(-27.8, -1.6);
     if (curObj.type !== "journal") addBeacon(curObj, false);
     for (const opt of pendingOptionals(m, st)) addBeacon(opt, true);
@@ -1703,6 +1805,7 @@ export function createStoryEngine(api) {
       st.chapterId = m.chapter;
       st.activeMissionId = m.id;
       if (opts.replay || (!same && st.completedMissions.includes(m.id))) {
+        if(m.id==="c1_m1")delete st.market;
         st.completedObjectives[m.id] = [];
         if (st.completedOptional) st.completedOptional[m.id] = [];
       }
@@ -1741,6 +1844,16 @@ export function createStoryEngine(api) {
     c4m3_reach: ["Sun Watch", "From the dial I can see the old road slipping between the fields. The toll gate is on the wrong road."]
   };
   function afterClue(m, obj) {
+    if(obj.id==="c1m1_explore"){
+      const p=ensure();
+      p.story.market={stage:"choice"};
+      syncBeacons();save();
+      drawMarket(p,p.story.market,getTime(),.016);
+      playCutscene({eyebrow:"Malabar · The lantern road",speaker:"Veer",
+        line:"He took Devendra’s seal! Wait… someone’s under that cart!",dur:4,
+        cam:[-21,4.9,-1,-15,2.45,1.4]},marketChoice);
+      return;
+    }
     const reveal = reveals[obj.id];
     if (arrivalScenes[m.id] === obj.id) playCutscene(m.cutscene);
     else if (reveal) {
@@ -1839,7 +1952,7 @@ export function createStoryEngine(api) {
       }
     } else {
       const nextObj = mainObjs.find((o) => !st.completedObjectives[m.id].includes(o.id));
-      showToast("journal", "Objective Complete", nextObj ? "Next: " + nextObj.text : "");
+      if(objId!=="c1m1_explore")showToast("journal", "Objective Complete", nextObj ? "Next: " + nextObj.text : "");
       st.checkpoint = { missionId: m.id, x: p.x, z: p.z, mode: p.mode, yaw: api.getYaw() };
       syncBeacons();
       save();
@@ -1857,6 +1970,7 @@ export function createStoryEngine(api) {
       st.playtime = (st.playtime || 0) + dt;
       if (st.activeMissionId) st.missionSeconds = (st.missionSeconds || 0) + dt;
     }
+    drawMarket(p,incident(st),t,dt);
     // Animate glowing objective beacons
     for (const b of beacons) {
       b.diam.rotation.y = t * 2.2;
@@ -1869,6 +1983,7 @@ export function createStoryEngine(api) {
     const cur = currentObjective();
     if (!cur) return;
 
+    if(incident(st))return marketTick(p,st.market,dt);
     const insideHomeOk = (o) => o.homeOffset == null || (p.mode === "foot" && Math.abs(p.z - api.homeZ) <= 1.93 && Math.abs(p.x + 29) <= 2.32);
 
     // Check uncompleted optional objectives cleanly (non-blocking bonuses)
@@ -1945,6 +2060,11 @@ export function createStoryEngine(api) {
     if (!m) return null;
     const mainObjs = m.objectives.filter((o) => !o.optional);
     const done = st.completedObjectives[m.id] || [];
+    if(incident(st)){
+      const e=st.market,target=marketTarget(e);
+      const optional=e.stage==="chase"?Math.ceil((64-e.x)/riderPace)+" s to intercept":e.stage==="escort"?"Vendor · "+Math.round(Math.hypot(p.x-e.vx,p.z-e.vz))+" m":null;
+      return {title:"The lantern road",obj:target.text,optional,live:true,target,location:m.location};
+    }
     const cur = mainObjs.find((o) => !done.includes(o.id));
     const opt = pendingOptionals(m, st)[0];
     return { title: m.title, obj: cur ? cur.text : "Return to chapter menu", step: done.length+1, total: mainObjs.length,
@@ -2261,6 +2381,7 @@ export function createStoryEngine(api) {
   }
 
   function resetStory() {
+    drawMarket(ensure(),null,getTime(),0);
     clearBeacons();
     closeStoryOverlay();
     photoActive = false;
