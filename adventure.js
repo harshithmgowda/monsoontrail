@@ -279,7 +279,8 @@ let leafTex,
   ambGain,
   natureTimer = null;
 import {loadScenery,placeScenery} from "./systems/scenery.js";
-let updateScenery=()=>{};
+import {festivalRoads} from "./systems/market.js";
+let updateScenery=()=>{},updateFestival=()=>{};
 async function landscape() {
   const loadPBR = async (urls, rx, ry) => {
     const out = await Promise.all(
@@ -1838,6 +1839,7 @@ function atlas() {
       points.push([loc,p.visited.includes(loc.id)?"◆":"◇","#184937"]);
     }
     if(k>1.65){
+      for(const loc of waysides.temples)points.push([loc,"✦","#70471b"]);
       for(const loc of sites) points.push([loc,"✦","#16544a"]);
       for(const [u,v,name] of [[-29,homeZ(),"Veer’s home"],[93,0,"Royal temple"],[36.8,-17,"Falls"],[37,0,"King’s Bridge"],[-69,0,"Tide Isle"],[-23,0,"Port market"],[37,48,"South crossing"]])
         points.push([{x:u,z:v,name},"✦","#70471b"]);
@@ -2182,7 +2184,44 @@ function slots() {
   button("Back", pause);
 }
 import {makeHerdAnimal} from "./systems/herds.js";
+import {planWaysides,buildWaysides} from "./systems/waysides.js";
+let waysides,updateWaysides,createRoadAnimal;
 const wildlife = [], herds=[];
+const roadsideAnimals=[];
+function populateTrails(){
+  for(const kind of ["deer","deer","deer","elephant","peacock","monkey","butterfly","butterfly"]){
+    const grazes=kind==="deer"||kind==="elephant";
+    const members=[];
+    for(let j=0;j<(kind==="peacock"?1:2);j++){
+      const i=roadsideAnimals.length*3+j;
+      if(grazes)addGrazer(kind==="elephant",380+j*3,14,i);
+      else createRoadAnimal(kind,380,14,i);
+      const a=(grazes?herds:wildlife).at(-1);
+      a.parked=true;a.o.visible=false;
+      members.push(a);
+    }
+    roadsideAnimals.push({members,grazes,site:null});
+  }
+}
+let habitatX=Infinity,habitatZ=Infinity;
+function updateHabitats(){
+  if(hypot(p.x-habitatX,p.z-habitatZ)<5)return;
+  habitatX=p.x;habitatZ=p.z;
+  for(const [i,pool] of roadsideAnimals.entries()){
+    if(pool.site && dist(p,pool.site)<85)continue;
+    const site=waysides.habitats.find(a=>a.kind===i && abs(a.x-p.x)<80 && dist(p,a)<80);
+    pool.site=site;
+    for(const [j,a] of pool.members.entries()){
+      a.parked=true;a.o.visible=false;
+      if(!site)continue;
+      const x=site.x+site.dx*j*3,z=site.z+site.dz*j*3;
+      if(blocked(x,z,a.radius||.4)||floor(x,z)<.45)continue;
+      a.parked=false;a.x=x;a.z=z;
+      if(pool.grazes)Object.assign(a,{hx:x,hz:z,pace:0,avoid:0});
+      a.o.position.set(x,floor(x,z),z);
+    }
+  }
+}
 function addGrazer(big,x,z,i) {
   const o=group(), radius=big?.84:.27;
   for(let n=1;n<=72 && (blocked(x,z,radius)||floor(x,z)<.2);n++){
@@ -2209,6 +2248,7 @@ function herdClear(x,z,r,ignore){
 }
 function herdTick(dt){
   for(const a of herds){
+    if(a.parked)continue;
     const {o,big,i,hx,hz,radius}=a, d=dist(p,a);
     o.visible=!p.vault && d<76;
     if(!o.visible)continue;
@@ -2310,6 +2350,7 @@ function animals() {
     }
     wildlife.push({ o, kind, x, z, i, limbs, tail, wing });
   }
+  createRoadAnimal=create;
   for(const t of settlements){
     create("peacock",t.x+16,t.z-5,1);
     create("monkey",t.x-20,t.z+5,2);
@@ -2451,6 +2492,7 @@ function predatorsTick(dt) {
 }
 function wildlifeTick() {
   for (let a of wildlife) {
+    if(a.parked)continue;
     let { o, x, z, i, kind, limbs, tail, wing } = a,
       d = dist(a, p);
     o.visible = d < 66;
@@ -2928,6 +2970,7 @@ let updateDistricts, lastTurn="";
 function community(dt) {
   updateDistricts(p,quality);
   updateScenery(p,quality);
+  updateFestival(p,time,quality);
   $("standing").hidden = time > honorUntil;
   for (let a of residents) {
     let d = dist(a, p),
@@ -6158,6 +6201,7 @@ function regionTile(i, j) {
   let near = camps
     .slice(8)
     .filter((a) => abs(a.x - x) < 94 && abs(a.z - z) < 94);
+  const landmarks=waysides.sites.filter(s=>abs(s.x-x)<56 && abs(s.z-z)<56);
   for (let k = 0; k < 365; k++) {
     let X = x + rand() * 96 - 48,
       Z = z + rand() * 96 - 48,
@@ -6165,6 +6209,7 @@ function regionTile(i, j) {
     if (
       Y < 1 ||
       trailDist(X, Z) < 7.5 ||
+      landmarks.some(s=>hypot(s.x-X,s.z-Z)<(s.kind==="lamp"?1.3:5.4)) ||
       (X<108 && X>84 && abs(Z)<20) ||
       (abs(X-680)<60 && abs(Z)<61) ||
       (X>145 && X<982 && abs(Z)<19) ||
@@ -6283,6 +6328,7 @@ function prepareBorder(u,v){
   }
 }
 function stream() {
+  updateWaysides(p,quality);
   for(const {root,x,z} of chunks.values()){
     const grass=root.userData.grass;
     if(!grass) continue;
@@ -8004,7 +8050,12 @@ function world() {
   dome.castShadow = false;
   stars = dome;
   fieldwork();
-  updateScenery=placeScenery(T,scene,height,settlements,blocked,obstacles);
+  const markets=camps.slice(8).filter(a=>a.id!==31);
+  updateFestival=festivalRoads(T,scene,archTex.wood,getWeave(),markets,height,blocked,districtLamps);
+  updateScenery=placeScenery(T,scene,height,markets,blocked,obstacles);
+  waysides=planWaysides(lanes.filter(l=>!seaLanes.includes(l)),camps,height,trailDist,blocked);
+  updateWaysides=buildWaysides(scene,archTex,obstacles,waysides,getWeave());
+  populateTrails();
   // Create hanging brass lamp posts & pooled dynamic PointLights (closest 6 glow real-time!)
   const lIron = new T.MeshStandardMaterial({
     color: 0x2a241e,
@@ -8691,6 +8742,7 @@ function loop(now) {
     o.children[0].rotation.z = 0.44 * sin(time * 5 + i);
     o.children[1].rotation.z = -o.children[0].rotation.z;
   });
+  updateHabitats();
   herdTick(dt);
   foam.forEach((o, i) => {
     const v = ((i * 0.13 + time * 0.85) % 1);

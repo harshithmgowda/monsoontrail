@@ -73,7 +73,7 @@ export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist
   const box=new T.BoxGeometry(), roof=tiledRoof(T),
     round=new T.CylinderGeometry(.5,.5,1,12), orb=new T.SphereGeometry(.5,12,8),
     wheel=new T.CylinderGeometry(.5,.5,1,24).rotateX(Math.PI/2);
-  const types={stone:box,wood:box,plaster:box,roof,column:round,jar:orb,wheel,cloth:box,fruit:orb,window:box,brass:orb,shade:new T.PlaneGeometry().rotateX(-Math.PI/2)};
+  const types={spice:new T.ConeGeometry(.5,1,18),stone:box,wood:box,plaster:box,roof,column:round,jar:orb,wheel,cloth:box,fruit:orb,window:box,brass:orb,shade:new T.PlaneGeometry().rotateX(-Math.PI/2)};
   const materials={};
   for(const key in types) materials[key]=new T.MeshStandardMaterial({
     roughness:.86,...archTex[({column:'stone',wheel:'stone',jar:'plaster'})[key]||key]
@@ -161,7 +161,15 @@ export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist
           part("shade",x,.036,z,5,1,3,0xffffff);
           for(const s of [-1,1])part("wood",x+s*1.57,1.35,z,.1,2.7,.1,timber);
           part("cloth",x,2.65,z,3.86,.12,2.35,silk[(index+x)%5],0,0,-side*.16);
-          for(let j=-2;j<=2;j++)part("jar",x+j*.57,1.31,z,.49,.56,.49,j%2?0xb65932:0xe6aa57);
+          // Festival valance and shallow brass trays of turmeric, chilli and herbs.
+          for(let j=-7;j<=7;j++){
+            part("cloth",x+j*.25,2.38,z-side*1.12,.245,.21,.06,j%3?silk[(index+x)%5]:0xf4bd4a);
+          }
+          for(let j=-2;j<=2;j++){
+            const u=x+j*.57;
+            part("column",u,1.12,z,.54,.16,.54,0xaf7330);
+            part("spice",u,1.36,z,.51,.35,.51,[0xd54b18,0xf4a817,0xa92611,0x798036,0xe4b969][j+2]);
+          }
         }
       }
     }
@@ -300,7 +308,7 @@ export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist
     g.visible=!p.vault && distance<260;
     if(!g.visible)return;
     for(const child of g.children){
-      const detail=[materials.fruit,materials.jar,materials.brass,materials.shade].includes(child.material);
+      const detail=[materials.spice,materials.fruit,materials.jar,materials.brass,materials.shade].includes(child.material);
       child.visible=!detail || distance<95+quality*22;
     }
   });

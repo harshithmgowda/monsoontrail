@@ -41,6 +41,7 @@ export function placeScenery(T,scene,height,settlements,blocked,obstacles){
     let seed=913+Math.abs(x*137+z*17);
     const rnd=()=> (seed=seed*16807%2147483647)/2147483647;
     function put(id,u,v,s,offset=0){
+      if(height(x+u,z+v)<.28)return;
       const parts=models[id],rotation=rnd()*Math.PI*2;
       const base=new T.Matrix4().makeRotationY(rotation).scale(new T.Vector3(s,s,s))
         .setPosition(u,height(x+u,z+v)+offset,v);
@@ -62,7 +63,7 @@ export function placeScenery(T,scene,height,settlements,blocked,obstacles){
       put(7,u+.58,v,.48);
       put(7,u+.43,v+.38,.24);
     }
-    if(roadAxis){
+    if(roadAxis==="north"||roadAxis==="east"){
       const along=(u,v)=>roadAxis==="north"?[v,u]:[u,v];
       for(const side of [-1,1]){
         for(let i=-27;i<=27;i+=9){
@@ -75,7 +76,7 @@ export function placeScenery(T,scene,height,settlements,blocked,obstacles){
         obstacles.push({x:x+u,z:z+v,r:.46,h:height(x+u,z+v)+9});
         put(4,u+1.2,v+1,.72,-.15);
       }
-    }else if(z===0){
+    }else if(x===-21&&z===0){
       for(const side of [-1,1]){
         for(let i=-12;i<=16;i+=4)verge(i,side*(3.12+rnd()*.48));
         for(const u of [-7,4,13])wares(u,side*3.93);
@@ -83,7 +84,9 @@ export function placeScenery(T,scene,height,settlements,blocked,obstacles){
       }
     }else{
       for(const side of [-1,1]){
-        wares(side*9,side*6.9);
+        if(!blocked(x+side*9,z+side*6.9,.5))wares(side*9,side*6.9);
+        for(const i of [-18,-11,11,18])verge(i,side*4.95);
+        if(roadAxis===null)continue;
         for(const sign of [-1,1]){
           verge(side*5.8,sign*13);
           verge(side*5.5,sign*23);
@@ -106,7 +109,7 @@ export function placeScenery(T,scene,height,settlements,blocked,obstacles){
     }
   }
   zone(-21,0);
-  for(const t of settlements)if(t.id>=45)zone(t.x,t.z);
+  for(const t of settlements)zone(t.x,t.z,t.id>=45?undefined:null);
   for(const [x,z] of [[460,890],[460,1190],[920,-810],[920,-550],[1680,-410]])
     zone(x,z,"north");
   for(const [x,z] of [[620,1480],[960,1480],[1060,-950],[1350,-950],[1330,1080],[1650,1080]])
