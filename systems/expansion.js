@@ -1,4 +1,3 @@
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 // systems/expansion.js
 // Modular open-world expansion for The Monsoon Trail: Echoes of Bharat
 // Adds 12 connected settlements, straight highways, furnished enterable pavilions,
@@ -235,7 +234,6 @@ export function createExpansion(api) {
     pole(g, 0xdaa648, 1.3, 0.68, -0.6, 0.18, 0.16, 0.18);
     ball(g, new T.MeshBasicMaterial({ color: 0xffcf70 }), 1.3, 0.84, -0.6, 0.1, 0.14, 0.1);
     const lgt = new T.PointLight(0xffb55a, 14, 14, 1.6); lgt.position.set(1.3, 1.95, -0.4); g.add(lgt);
-    batchStatic(g, 32, new Set([roof]));
     state.roofs ??= [];
     state.roofs.push({ x, z, rx: 3.6, rz: 3.2, mesh: roof });
     // Collide ONLY with the 3 solid walls so player can freely walk in/out!
@@ -294,98 +292,6 @@ export function createExpansion(api) {
   }
 
   // ---- Build Rich New Settlements, Rice Paddies, Plantations, Capital, Palace, Campsites, Boats, Chests & Interiors ----
-  // Preserve each plant's geometry, material and transform. Cluster locally
-  // so leaves on the far side of a grove can still be frustum culled.
-  function batchPlants(parent){
-    const batches=new Map();
-    for(const m of parent.children){
-      if(!m.isMesh || m.material.transparent)continue;
-      const key=[m.geometry.id,m.material.id,m.castShadow,m.receiveShadow,
-        Math.floor(m.position.x/12),Math.floor(m.position.z/12)].join("/");
-      if(!batches.has(key))batches.set(key,[]);
-      batches.get(key).push(m);
-    }
-    for(const list of batches.values()){
-      if(list.length<2)continue;
-      const source=list[0];
-      const batch=new T.InstancedMesh(source.geometry,source.material,list.length);
-      batch.castShadow=source.castShadow;
-      batch.receiveShadow=source.receiveShadow;
-      list.forEach((m,i)=>{
-        m.updateMatrix();
-        batch.setMatrixAt(i,m.matrix);
-        parent.remove(m);
-      });
-      batch.matrixAutoUpdate=false;
-      batch.updateMatrix();
-      batch.computeBoundingSphere();
-      parent.add(batch);
-    }
-    // Merge unique static TubeGeometry palm trunks per 48m cell with identical material & triangles.
-    const tubeBatches=new Map();
-    for(const m of parent.children){
-      if(!m.isMesh || m.isInstancedMesh || m.geometry.type!=="TubeGeometry" || m.material.transparent)continue;
-      const bb=m.geometry.boundingBox || (m.geometry.computeBoundingBox(),m.geometry.boundingBox);
-      const cx=(bb.min.x+bb.max.x)*0.5, cz=(bb.min.z+bb.max.z)*0.5;
-      const key=[m.material.id,m.castShadow,m.receiveShadow,Math.floor(cx/48),Math.floor(cz/48)].join("/");
-      if(!tubeBatches.has(key))tubeBatches.set(key,[]);
-      tubeBatches.get(key).push(m);
-    }
-    for(const list of tubeBatches.values()){
-      if(list.length<2)continue;
-      const parts=list.map(m=>{
-        m.updateMatrix();
-        const g=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();
-        return g.applyMatrix4(m.matrix);
-      });
-      const merged=mergeGeometries(parts);
-      if(!merged)continue;
-      const src=list[0];
-      const out=new T.Mesh(merged,src.material);
-      out.castShadow=src.castShadow;
-      out.receiveShadow=src.receiveShadow;
-      out.matrixAutoUpdate=false;
-      out.updateMatrix();
-      merged.computeBoundingSphere();
-      list.forEach(m=>parent.remove(m));
-      parent.add(out);
-    }
-  }
-  function batchStatic(parent, cellSize = 48, exclude = null){
-    const batches=new Map();
-    for(const m of parent.children){
-      if(!m.isMesh || m.isInstancedMesh || m.material.transparent || (exclude && exclude.has(m)))continue;
-      const key=[m.geometry.id,m.material.id,m.castShadow,m.receiveShadow,
-        Math.floor(m.position.x/cellSize),Math.floor(m.position.z/cellSize)].join("/");
-      if(!batches.has(key))batches.set(key,[]);
-      batches.get(key).push(m);
-    }
-    for(const list of batches.values()){
-      if(list.length<2)continue;
-      const source=list[0];
-      const batch=new T.InstancedMesh(source.geometry,source.material,list.length);
-      batch.castShadow=source.castShadow;
-      batch.receiveShadow=source.receiveShadow;
-      list.forEach((m,i)=>{
-        m.updateMatrix();
-        batch.setMatrixAt(i,m.matrix);
-        parent.remove(m);
-      });
-      batch.matrixAutoUpdate=false;
-      batch.updateMatrix();
-      batch.computeBoundingSphere();
-      parent.add(batch);
-    }
-    for(const m of parent.children){
-      if(m.isMesh && !m.isLight){
-        m.updateMatrix();
-        m.matrixAutoUpdate=false;
-      }
-    }
-    parent.updateMatrix();
-    parent.matrixAutoUpdate=false;
-    parent.updateMatrixWorld(true);
-  }
   function buildWorld() {
     if (state.built) return;
     state.built = true;
@@ -488,12 +394,11 @@ export function createExpansion(api) {
       scene.add(pm);
     }
     const curbMat = new T.MeshStandardMaterial({ color: 0x6e4430, ...(tex.stone || {}), roughness: 0.9 });
-    const staticWorld = group(scene);
     for (let cx = 165; cx <= 1020; cx += 42) {
       for (let side of [-1, 1]) {
         const cz = side * 5.45;
         const cy = height(cx, cz);
-        box(staticWorld, curbMat, cx, cy + 0.12, cz, 2.2, 0.36, 0.55);
+        box(scene, curbMat, cx, cy + 0.12, cz, 2.2, 0.36, 0.55);
       }
     }
 
@@ -502,19 +407,18 @@ export function createExpansion(api) {
     const mossRockMat = new T.MeshStandardMaterial({ color: 0x565a44, roughness: 0.94 });
     const floraGroup = group(scene);
     const shrubMat = getFrondMat();
-    const sprig=new T.PlaneGeometry(1.15,1.35), petal=new T.CircleGeometry(.11,7);
     function addHibiscus(x, z) {
       const y = height(x, z);
       for (let k = 0; k < 4; k++) {
         const a = (k / 4) * PI * 2 + x * 0.3;
-        const leaf = new T.Mesh(sprig, shrubMat);
+        const leaf = new T.Mesh(new T.PlaneGeometry(1.15, 1.35), shrubMat);
         leaf.position.set(x + cos(a) * 0.32, y + 0.42, z + sin(a) * 0.32);
         leaf.rotation.set(0.68, a, 0, "YXZ");
         floraGroup.add(leaf);
       }
       for (let k = 0; k < 3; k++) {
         const a = k * 2.1 + x;
-        const bloom = new T.Mesh(petal, hibMat);
+        const bloom = new T.Mesh(new T.CircleGeometry(0.11, 7), hibMat);
         bloom.position.set(x + cos(a) * 0.42, y + 0.56 + (k % 2) * 0.14, z + sin(a) * 0.4);
         bloom.rotation.set(-0.6, a, 0);
         floraGroup.add(bloom);
@@ -537,18 +441,14 @@ export function createExpansion(api) {
       addHibiscus(lx + 2.4, lz + 1.8);
     }
 
-    batchPlants(floraGroup);
-    floraGroup.updateMatrix();
-    floraGroup.matrixAutoUpdate = false;
-    floraGroup.updateMatrixWorld(true);
     // Highway stone milestones every 100 m along the straight Royal Highway (east!)
     for (let mx = 160; mx <= 1360; mx += 100) {
       const my = height(mx, 0);
-      box(staticWorld, stoneM, mx, my + 0.55, 6.2, 0.55, 1.1, 0.35);
-      box(staticWorld, 0x9c281c, mx, my + 1.0, 6.2, 0.58, 0.22, 0.38);
+      box(scene, stoneM, mx, my + 0.55, 6.2, 0.55, 1.1, 0.35);
+      box(scene, 0x9c281c, mx, my + 1.0, 6.2, 0.58, 0.22, 0.38);
       if (mx % 200 === 0) {
-        pole(staticWorld, woodM, mx, my + 1.7, -6.2, 0.12, 3.4, 0.12);
-        ball(staticWorld, fireMat, mx, my + 3.4, -6.2, 0.24, 0.28, 0.24);
+        pole(scene, woodM, mx, my + 1.7, -6.2, 0.12, 3.4, 0.12);
+        ball(scene, fireMat, mx, my + 3.4, -6.2, 0.24, 0.28, 0.24);
       }
     }
 
@@ -559,15 +459,15 @@ export function createExpansion(api) {
       for (let i = 0; i < 4; i++) {
         const hx = cx + 8, hz = cz - 14 + i * 9, hy = height(hx, hz);
         // Back/left/right solid walls + wide west-facing open doorway into furnished interior!
-        box(staticWorld, stoneM, hx, hy - 0.1, hz, 4.9, 1.25, 4.1);
-        box(staticWorld, plasterM, hx + 2.2, hy + 1.85, hz, 0.24, 2.7, 3.8);
-        box(staticWorld, plasterM, hx, hy + 1.85, hz - 1.8, 4.4, 2.7, 0.24);
-        box(staticWorld, plasterM, hx, hy + 1.85, hz + 1.8, 4.4, 2.7, 0.24);
-        box(staticWorld, woodM, hx - 2.2, hy + 1.85, hz - 1.25, 0.24, 2.7, 1.2);
-        box(staticWorld, woodM, hx - 2.2, hy + 1.85, hz + 1.25, 0.24, 2.7, 1.2);
-        box(staticWorld, 0xb88142, hx + 0.5, hy + 0.58, hz - 0.5, 1.7, 0.06, 1.1);
-        ball(staticWorld, 0x9b4d2a, hx + 1.5, hy + 0.88, hz + 1.1, 0.42, 0.52, 0.42);
-        ball(staticWorld, new T.MeshBasicMaterial({ color: 0xffd27a }), hx + 0.8, hy + 0.86, hz - 0.5, 0.12, 0.16, 0.12);
+        box(scene, stoneM, hx, hy - 0.1, hz, 4.9, 1.25, 4.1);
+        box(scene, plasterM, hx + 2.2, hy + 1.85, hz, 0.24, 2.7, 3.8);
+        box(scene, plasterM, hx, hy + 1.85, hz - 1.8, 4.4, 2.7, 0.24);
+        box(scene, plasterM, hx, hy + 1.85, hz + 1.8, 4.4, 2.7, 0.24);
+        box(scene, woodM, hx - 2.2, hy + 1.85, hz - 1.25, 0.24, 2.7, 1.2);
+        box(scene, woodM, hx - 2.2, hy + 1.85, hz + 1.25, 0.24, 2.7, 1.2);
+        box(scene, 0xb88142, hx + 0.5, hy + 0.58, hz - 0.5, 1.7, 0.06, 1.1);
+        ball(scene, 0x9b4d2a, hx + 1.5, hy + 0.88, hz + 1.1, 0.42, 0.52, 0.42);
+        ball(scene, new T.MeshBasicMaterial({ color: 0xffd27a }), hx + 0.8, hy + 0.86, hz - 0.5, 0.12, 0.16, 0.12);
         const rf = new T.Mesh(new T.CylinderGeometry(0.5, 4.1, 1.6, 4).rotateY(PI / 4), roofM);
         rf.position.set(hx, hy + 3.9, hz); g_add(rf);
         state.roofs.push({ x: hx, z: hz, rx: 2.5, rz: 2.0, mesh: rf });
@@ -577,15 +477,15 @@ export function createExpansion(api) {
       }
       for (let j = 0; j < 2; j++) {
         const nx = cx - 4, nz = cz - 6 + j * 12, ny = height(nx, nz);
-        pole(staticWorld, woodM, nx, ny + 1.2, nz - 2, 0.12, 2.4, 0.12);
-        pole(staticWorld, woodM, nx, ny + 1.2, nz + 2, 0.12, 2.4, 0.12);
+        pole(scene, woodM, nx, ny + 1.2, nz - 2, 0.12, 2.4, 0.12);
+        pole(scene, woodM, nx, ny + 1.2, nz + 2, 0.12, 2.4, 0.12);
         const net = new T.Mesh(new T.PlaneGeometry(4, 1.8), netMat); net.position.set(nx, ny + 1.4, nz); net.rotation.y = PI / 2; scene.add(net);
       }
       // Coastal fishing pier extending west into open Arabian Sea water
       for (let j = 0; j < 18; j++) {
         const px = cx - 6 - j * 1.1;
-        box(staticWorld, woodM, px, 0.55, cz, 1.05, 0.16, 3.0);
-        if (j % 4 === 0) for (let sz of [-1.25, 1.25]) pole(staticWorld, woodM, px, -0.8, cz + sz, 0.2, 2.8, 0.2);
+        box(scene, woodM, px, 0.55, cz, 1.05, 0.16, 3.0);
+        if (j % 4 === 0) for (let sz of [-1.25, 1.25]) pole(scene, woodM, px, -0.8, cz + sz, 0.2, 2.8, 0.2);
       }
       state.fishSpots.push({ x: -112, z: cz, name: "Fishing village pier" });
       addBoat(-116, 125);
@@ -602,10 +502,6 @@ export function createExpansion(api) {
         if (abs(r) <= 1 && abs(c) <= 1) addBanana(g, px, py, pz);
         else addPalm(g, px, py, pz, 7.5 + ((r + c) & 3) * 1.4);
       }
-      batchPlants(g);
-      g.updateMatrix();
-      g.matrixAutoUpdate = false;
-      g.updateMatrixWorld(true);
     }
 
     // 3. Hidden River Settlement (-260, 290) — enterable grounded island homes with furnished interiors!
@@ -614,20 +510,20 @@ export function createExpansion(api) {
       state.roofs ??= [];
       for (let j = 0; j < 18; j++) {
         const px = cx + 26 + j * 1.2;
-        box(staticWorld, woodM, px, 0.55, cz, 1.15, 0.16, 2.8);
-        if (j % 4 === 0) for (let sz of [-1.15, 1.15]) pole(staticWorld, woodM, px, -0.8, cz + sz, 0.2, 2.8, 0.2);
+        box(scene, woodM, px, 0.55, cz, 1.15, 0.16, 2.8);
+        if (j % 4 === 0) for (let sz of [-1.15, 1.15]) pole(scene, woodM, px, -0.8, cz + sz, 0.2, 2.8, 0.2);
       }
       for (let k = 0; k < 3; k++) {
         const hx = cx - 8 + k * 8, hz = cz - 9, hy = height(hx, hz);
-        box(staticWorld, stoneM, hx, hy - 0.15, hz, 4.9, 1.3, 4.3);
-        box(staticWorld, plasterM, hx, hy + 1.85, hz - 1.8, 4.4, 2.8, 0.24);
-        box(staticWorld, plasterM, hx - 2.1, hy + 1.85, hz, 0.24, 2.8, 3.8);
-        box(staticWorld, plasterM, hx + 2.1, hy + 1.85, hz, 0.24, 2.8, 3.8);
-        box(staticWorld, plasterM, hx - 1.4, hy + 1.85, hz + 1.8, 1.45, 2.8, 0.24);
-        box(staticWorld, plasterM, hx + 1.4, hy + 1.85, hz + 1.8, 1.45, 2.8, 0.24);
-        box(staticWorld, 0xb88142, hx - 0.6, hy + 0.56, hz - 0.4, 1.7, 0.06, 1.1);
-        ball(staticWorld, 0x9b4d2a, hx + 1.3, hy + 0.85, hz - 1.1, 0.4, 0.5, 0.4);
-        ball(staticWorld, new T.MeshBasicMaterial({ color: 0xffd27a }), hx + 0.7, hy + 0.86, hz - 0.4, 0.12, 0.16, 0.12);
+        box(scene, stoneM, hx, hy - 0.15, hz, 4.9, 1.3, 4.3);
+        box(scene, plasterM, hx, hy + 1.85, hz - 1.8, 4.4, 2.8, 0.24);
+        box(scene, plasterM, hx - 2.1, hy + 1.85, hz, 0.24, 2.8, 3.8);
+        box(scene, plasterM, hx + 2.1, hy + 1.85, hz, 0.24, 2.8, 3.8);
+        box(scene, plasterM, hx - 1.4, hy + 1.85, hz + 1.8, 1.45, 2.8, 0.24);
+        box(scene, plasterM, hx + 1.4, hy + 1.85, hz + 1.8, 1.45, 2.8, 0.24);
+        box(scene, 0xb88142, hx - 0.6, hy + 0.56, hz - 0.4, 1.7, 0.06, 1.1);
+        ball(scene, 0x9b4d2a, hx + 1.3, hy + 0.85, hz - 1.1, 0.4, 0.5, 0.4);
+        ball(scene, new T.MeshBasicMaterial({ color: 0xffd27a }), hx + 0.7, hy + 0.86, hz - 0.4, 0.12, 0.16, 0.12);
         const rf = new T.Mesh(new T.CylinderGeometry(0.4, 3.9, 1.65, 4).rotateY(PI / 4), roofM);
         rf.position.set(hx, hy + 3.95, hz); rf.castShadow = true; scene.add(rf);
         state.roofs.push({ x: hx, z: hz, rx: 2.3, rz: 2.0, mesh: rf });
@@ -643,8 +539,8 @@ export function createExpansion(api) {
     {
       for (let j = 0; j < 14; j++) {
         const px = 72 + j * 1.15;
-        box(staticWorld, woodM, px, 0.55, 195, 1.1, 0.16, 2.8);
-        if (j % 4 === 0) for (let sz of [-1.15, 1.15]) pole(staticWorld, woodM, px, -0.8, 195 + sz, 0.2, 2.8, 0.2);
+        box(scene, woodM, px, 0.55, 195, 1.1, 0.16, 2.8);
+        if (j % 4 === 0) for (let sz of [-1.15, 1.15]) pole(scene, woodM, px, -0.8, 195 + sz, 0.2, 2.8, 0.2);
       }
       state.fishSpots.push({ x: 86, z: 195, name: "Riverside dock" });
       addBoat(90, 195);
@@ -656,7 +552,7 @@ export function createExpansion(api) {
       for (let s of [-1, 1]) for (let k = 0; k < 4; k++) {
         const px = cx - 22 + k * 14, pz = cz + s * 22, py = height(px, pz);
         // Deep mud bund foundation buried into slope so edges never stick out!
-        box(staticWorld, woodM, px, py - 0.55, pz, 12.6, 1.5, 10.6);
+        box(scene, woodM, px, py - 0.55, pz, 12.6, 1.5, 10.6);
         const water = new T.Mesh(new T.PlaneGeometry(11.6, 9.6).rotateX(-PI / 2), paddyMat);
         water.position.set(px, py + 0.24, pz); scene.add(water);
       }
@@ -672,24 +568,24 @@ export function createExpansion(api) {
       }
       // Monumental sandstone city gate arch straddling straight Royal Highway
       for (let s of [-1, 1]) {
-        box(staticWorld, stoneM, cx - 24, cy + 5, cz + s * 8.5, 5.2, 10, 5.2);
-        box(staticWorld, darkStone, cx - 24, cy + 10.5, cz + s * 8.5, 6.2, 1.4, 6.2);
-        box(staticWorld, stoneM, cx + 24, cy + 5, cz + s * 8.5, 5.2, 10, 5.2);
+        box(scene, stoneM, cx - 24, cy + 5, cz + s * 8.5, 5.2, 10, 5.2);
+        box(scene, darkStone, cx - 24, cy + 10.5, cz + s * 8.5, 6.2, 1.4, 6.2);
+        box(scene, stoneM, cx + 24, cy + 5, cz + s * 8.5, 5.2, 10, 5.2);
       }
-      box(staticWorld, stoneM, cx - 24, cy + 9.2, cz, 4.4, 2.2, 14);
+      box(scene, stoneM, cx - 24, cy + 9.2, cz, 4.4, 2.2, 14);
       // Warm oil-lamp braziers lighting the monumental Vijayanagara Capital gate!
       for (let s of [-1, 1]) {
-        pole(staticWorld, stoneM, cx - 26.8, cy + 1.1, cz + s * 6.0, 0.55, 2.2, 0.55);
-        ball(staticWorld, fireMat, cx - 26.8, cy + 2.4, cz + s * 6.0, 0.34, 0.44, 0.34);
+        pole(scene, stoneM, cx - 26.8, cy + 1.1, cz + s * 6.0, 0.55, 2.2, 0.55);
+        ball(scene, fireMat, cx - 26.8, cy + 2.4, cz + s * 6.0, 0.34, 0.44, 0.34);
         const capL = new T.PointLight(0xffa438, 16, 22, 1.5); capL.position.set(cx - 26.8, cy + 2.9, cz + s * 6.0); scene.add(capL);
       }
       // Colonnaded royal boulevard
       for (let i = -2; i <= 2; i++) for (let s of [-1, 1]) {
-        pole(staticWorld, stoneM, cx + i * 9, cy + 3.2, cz + s * 8.5, 0.8, 6.4, 0.8);
-        box(staticWorld, 0x9c281c, cx + i * 9, cy + 4.8, cz + s * 7.9, 0.9, 2.2, 0.12);
+        pole(scene, stoneM, cx + i * 9, cy + 3.2, cz + s * 8.5, 0.8, 6.4, 0.8);
+        box(scene, 0x9c281c, cx + i * 9, cy + 4.8, cz + s * 7.9, 0.9, 2.2, 0.12);
       }
       // Stepped sacred water tank (Kalyani)
-      for (let step = 0; step < 3; step++) box(staticWorld, darkStone, cx, cy - 0.1 - step * 0.4, cz - 24, 18 - step * 3, 0.4, 14 - step * 2.5);
+      for (let step = 0; step < 3; step++) box(scene, darkStone, cx, cy - 0.1 - step * 0.4, cz - 24, 18 - step * 3, 0.4, 14 - step * 2.5);
       const pool = new T.Mesh(new T.PlaneGeometry(11, 8).rotateX(-PI / 2), new T.MeshStandardMaterial({ color: 0x165e5d, roughness: 0.08, metalness: 0.72 }));
       pool.position.set(cx, cy - 0.7, cz - 24); scene.add(pool);
       addEnterableHouse(680, 18, 0xe8d9be, 0x8b331d);
@@ -698,28 +594,28 @@ export function createExpansion(api) {
     // 7. Royal Palace (1020, 0) — grand sandstone palace with crimson domes & golden finials!
     {
       const [cx, cz] = [1020, 0], cy = height(cx, cz);
-      box(staticWorld, palaceRed, cx + 14, cy + 5.5, cz, 18, 11, 32);
-      box(staticWorld, stoneM, cx + 14, cy + 11.2, cz, 19.2, 1.4, 33.2);
+      box(scene, palaceRed, cx + 14, cy + 5.5, cz, 18, 11, 32);
+      box(scene, stoneM, cx + 14, cy + 11.2, cz, 19.2, 1.4, 33.2);
       for (let dz of [-11, 0, 11]) {
         const dR = dz === 0 ? 6.2 : 3.8;
-        ball(staticWorld, palaceRed, cx + 14, cy + 12.2 + dR * 0.4, cz + dz, dR * 1.4, dR * 1.25, dR * 1.4);
-        pole(staticWorld, gold, cx + 14, cy + 12.2 + dR * 1.15, cz + dz, 0.25, 2.2, 0.25);
-        ball(staticWorld, gold, cx + 14, cy + 12.2 + dR * 1.32, cz + dz, 0.55, 0.55, 0.55);
+        ball(scene, palaceRed, cx + 14, cy + 12.2 + dR * 0.4, cz + dz, dR * 1.4, dR * 1.25, dR * 1.4);
+        pole(scene, gold, cx + 14, cy + 12.2 + dR * 1.15, cz + dz, 0.25, 2.2, 0.25);
+        ball(scene, gold, cx + 14, cy + 12.2 + dR * 1.32, cz + dz, 0.55, 0.55, 0.55);
       }
       // Flanking palace turrets
       for (let s of [-1, 1]) {
-        pole(staticWorld, stoneM, cx + 4, cy + 6.5, cz + s * 15, 3.6, 13, 3.6);
-        ball(staticWorld, gold, cx + 4, cy + 13.8, cz + s * 15, 2.4, 1.8, 2.4);
+        pole(scene, stoneM, cx + 4, cy + 6.5, cz + s * 15, 3.6, 13, 3.6);
+        ball(scene, gold, cx + 4, cy + 13.8, cz + s * 15, 2.4, 1.8, 2.4);
       }
       // Royal Palace grand arched portal, cornices & sandstone banners (eye-level detail!)
-      box(staticWorld, stoneM, cx + 4.9, cy + 0.45, cz, 2.2, 0.9, 10.5);
-      box(staticWorld, new T.MeshStandardMaterial({ color: 0x3b1810, roughness: 0.9 }), cx + 4.9, cy + 3.2, cz, 0.5, 5.2, 5.6);
-      box(staticWorld, gold, cx + 4.75, cy + 5.95, cz, 0.65, 0.4, 6.2);
+      box(scene, stoneM, cx + 4.9, cy + 0.45, cz, 2.2, 0.9, 10.5);
+      box(scene, new T.MeshStandardMaterial({ color: 0x3b1810, roughness: 0.9 }), cx + 4.9, cy + 3.2, cz, 0.5, 5.2, 5.6);
+      box(scene, gold, cx + 4.75, cy + 5.95, cz, 0.65, 0.4, 6.2);
       for (let s of [-1, 1]) {
-        box(staticWorld, 0x9c281c, cx + 4.8, cy + 5.2, cz + s * 4.8, 0.2, 4.0, 1.3);
-        pole(staticWorld, stoneM, cx + 4.8, cy + 4.2, cz + s * 7.5, 0.9, 8.4, 0.9);
+        box(scene, 0x9c281c, cx + 4.8, cy + 5.2, cz + s * 4.8, 0.2, 4.0, 1.3);
+        pole(scene, stoneM, cx + 4.8, cy + 4.2, cz + s * 7.5, 0.9, 8.4, 0.9);
       }
-      box(staticWorld, stoneM, cx + 4.9, cy + 7.2, cz, 0.8, 0.6, 32.5);
+      box(scene, stoneM, cx + 4.9, cy + 7.2, cz, 0.8, 0.6, 32.5);
       api.addBoxObstacle(cx + 14, cz, 9.2, 16, cy + 18);
     }
 
@@ -728,18 +624,18 @@ export function createExpansion(api) {
       // Hill Fortress battlements with solid collisions (open south gateway)
       const [fx, fz] = [125, -820], fy = height(fx, fz);
       for (let s of [-1, 1]) {
-        box(staticWorld, darkStone, fx, fy + 3.2, fz - 14, 28, 6.4, 2.2);
-        box(staticWorld, darkStone, fx + s * 9, fy + 3.2, fz + 14, 10, 6.4, 2.2);
-        box(staticWorld, darkStone, fx + s * 14, fy + 3.2, fz, 2.2, 6.4, 26);
-        for (let b = -10; b <= 10; b += 4) box(staticWorld, stoneM, fx + b, fy + 6.8, fz + s * 14, 1.6, 1.3, 2.3);
+        box(scene, darkStone, fx, fy + 3.2, fz - 14, 28, 6.4, 2.2);
+        box(scene, darkStone, fx + s * 9, fy + 3.2, fz + 14, 10, 6.4, 2.2);
+        box(scene, darkStone, fx + s * 14, fy + 3.2, fz, 2.2, 6.4, 26);
+        for (let b = -10; b <= 10; b += 4) box(scene, stoneM, fx + b, fy + 6.8, fz + s * 14, 1.6, 1.3, 2.3);
         api.addBoxObstacle(fx + s * 14, fz, 1.3, 13.2, fy + 7.5);
         api.addBoxObstacle(fx + s * 9, fz + 14, 5.2, 1.3, fy + 7.5);
       }
       api.addBoxObstacle(fx, fz - 14, 14.2, 1.3, fy + 7.5);
       // Warm gate braziers flanking open Hill Fortress south entry
       for (let s of [-1, 1]) {
-        pole(staticWorld, stoneM, fx + s * 4.2, fy + 1.1, fz + 15.2, 0.55, 2.2, 0.55);
-        ball(staticWorld, fireMat, fx + s * 4.2, fy + 2.4, fz + 15.2, 0.36, 0.48, 0.36);
+        pole(scene, stoneM, fx + s * 4.2, fy + 1.1, fz + 15.2, 0.55, 2.2, 0.55);
+        ball(scene, fireMat, fx + s * 4.2, fy + 2.4, fz + 15.2, 0.36, 0.48, 0.36);
         const fp = new T.PointLight(0xff9b33, 18, 22, 1.6); fp.position.set(fx + s * 4.2, fy + 2.8, fz + 15.6); scene.add(fp);
       }
       // Bandit Hideout palisade + red tents
@@ -747,11 +643,11 @@ export function createExpansion(api) {
       for (let k = 0; k < 10; k++) {
         const a = (k / 10) * PI * 2;
         if (abs(sin(a)) < 0.25 && cos(a) < 0) continue; // entry gap
-        pole(staticWorld, woodM, bx + cos(a) * 14, by + 1.8, bz + sin(a) * 14, 0.55, 3.6, 0.55);
+        pole(scene, woodM, bx + cos(a) * 14, by + 1.8, bz + sin(a) * 14, 0.55, 3.6, 0.55);
       }
       for (let t of [[-5, -4], [6, 3]]) {
         const tent = new T.Mesh(new T.ConeGeometry(2.6, 2.8, 4), new T.MeshStandardMaterial({ color: 0x7c1f19, roughness: 0.9 }));
-        tent.position.set(bx + t[0], height(bx + t[0], bz + t[1]) + 1.4, bz + t[1]); staticWorld.add(tent);
+        tent.position.set(bx + t[0], height(bx + t[0], bz + t[1]) + 1.4, bz + t[1]); scene.add(tent);
       }
     }
 
@@ -761,10 +657,10 @@ export function createExpansion(api) {
       const festGlow = new T.PointLight(0xffb84d, 28, 36, 1.4); festGlow.position.set(fx, fy + 4.8, fz); scene.add(festGlow);
       for (let k = 0; k < 8; k++) {
         const a = (k / 8) * PI * 2, px = fx + cos(a) * 11, pz = fz + sin(a) * 11;
-        pole(staticWorld, woodM, px, fy + 2.5, pz, 0.22, 5, 0.22);
-        ball(staticWorld, new T.MeshBasicMaterial({ color: 0xffc65a }), px, fy + 4.9, pz, 0.48, 0.58, 0.48);
+        pole(scene, woodM, px, fy + 2.5, pz, 0.22, 5, 0.22);
+        ball(scene, new T.MeshBasicMaterial({ color: 0xffc65a }), px, fy + 4.9, pz, 0.48, 0.58, 0.48);
         const na = ((k + 1) / 8) * PI * 2;
-        tube(staticWorld, 0xe87c1e, 0.11, [
+        tube(scene, 0xe87c1e, 0.11, [
           [px, fy + 4.5, pz],
           [(px + fx + cos(na) * 11) * 0.5, fy + 3.6, (pz + fz + sin(na) * 11) * 0.5],
           [fx + cos(na) * 11, fy + 4.5, fz + sin(na) * 11],
@@ -777,7 +673,6 @@ export function createExpansion(api) {
         state.skyLanterns.push({ m: lm, bx: sx, bz: sz, by: fy + 3, phase: k * 1.1 });
       }
     }
-    batchStatic(staticWorld, 48);
 
     // 10. Enterable furnished pavilion at Port Market too (walk right inside!)
     addEnterableHouse(-14, -13, 0xf2e4cc, 0x913c24);
