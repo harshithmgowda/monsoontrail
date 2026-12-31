@@ -34,3 +34,14 @@ The Marwari, tiger and lion models, skins, tack, hair and animations are adapted
 The adapted horse.pack, tiger.pack and lion.pack files are binary glTF with embedded JPEG and PNG textures and skeletal animation. The converter reads the source COLLADA files, refines the main surfaces, recomputes normals, normalizes up to four joint weights and converts motion to glTF channels. The game scales and tints the animals, blends the clips and follows the terrain. The horse uses the Marwari shape with the bay coat, black mane and tail, head straps and Mauryan blanket. The lion is a generic male lion used for the game's Asiatic lion role. Source paths relative to the art repository appear in animal-sources.txt. To optionally regenerate the animal packs with rigs.py, put the listed upstream files in raw/ and replace path separators in their names with double underscores. The converter needs NumPy, Pillow and SciPy. The raw downloads are unnecessary for the normal game build.
 
 [Rock Face 03](https://polyhaven.com/a/rock_face_03) by Poly Haven supplies the new cliff color, OpenGL normal and packed occlusion and roughness maps in field/opt. [CC0 license](https://polyhaven.com/license). Original temple relief geometry, shader and riding pose logic are in adventure.js.
+## Roadside and market models
+
+The following [Poly Haven CC0](https://polyhaven.com/license) models have been simplified with gltfpack, scaled, and packed with resized textures. All runtime assets are embedded locally.
+
+- [Island Tree 02](https://polyhaven.com/a/island_tree_02) and [Grass Medium 01](https://polyhaven.com/a/grass_medium_01) by Rob Tuytel and Rico Cilliers
+- [Periwinkle Plant](https://polyhaven.com/a/periwinkle_plant) by Amal Kumar
+- [Rock Moss Set 02](https://polyhaven.com/a/rock_moss_set_02) by Kless Gyzen
+- [Tree Stump 01](https://polyhaven.com/a/tree_stump_01) by Rob Tuytel
+- [Brass Pot 01](https://polyhaven.com/a/brass_pot_01) by Rico Cilliers
+- [Wicker Basket 01](https://polyhaven.com/a/wicker_basket_01) by Kuutti Siitonen
+- [Bananas](https://polyhaven.com/a/bananas) by Alexander Shulha

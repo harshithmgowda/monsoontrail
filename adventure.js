@@ -278,6 +278,8 @@ let leafTex,
   scrollAmount = 0, lastScroll = -Infinity, scrollLatch = 0,
   ambGain,
   natureTimer = null;
+import {loadScenery,placeScenery} from "./systems/scenery.js";
+let updateScenery=()=>{};
 async function landscape() {
   const loadPBR = async (urls, rx, ry) => {
     const out = await Promise.all(
@@ -2925,6 +2927,7 @@ function greet(a) {
 let updateDistricts, lastTurn="";
 function community(dt) {
   updateDistricts(p,quality);
+  updateScenery(p,quality);
   $("standing").hidden = time > honorUntil;
   for (let a of residents) {
     let d = dist(a, p),
@@ -5034,7 +5037,7 @@ async function loadPeople() {
   setLoad(38, "Loading high-res Rocketbox faces, PBR terrain & wildlife…");
   await Promise.all([
     heads().then(() => setLoad(56, "Loaded Rocketbox PBR avatars…")),
-    landscape().then(() => setLoad(74, "Loaded PBR textures, sky HDR & foliage…")),
+    Promise.all([landscape(),loadScenery(T,packed)]).then(() => setLoad(74, "Loaded PBR textures, sky HDR & foliage…")),
     loadFauna().then(() => setLoad(86, "Loaded animated Marwari horse, tiger & lion…")),
   ]);
   setLoad(93, "Preparing villages, roads and audio…");
@@ -8001,6 +8004,7 @@ function world() {
   dome.castShadow = false;
   stars = dome;
   fieldwork();
+  updateScenery=placeScenery(T,scene,height,settlements,blocked,obstacles);
   // Create hanging brass lamp posts & pooled dynamic PointLights (closest 6 glow real-time!)
   const lIron = new T.MeshStandardMaterial({
     color: 0x2a241e,

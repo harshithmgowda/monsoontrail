@@ -66,6 +66,9 @@ const {pathToFileURL} = require("node:url");
         await shot("forest-"+name);
         await leave();
       }
+      await enter(460,890,0,"horse");
+      await shot("shaded-road");
+      await leave();
       await enter(460,988,0,"horse");
       await run("onkeydown({key:'w'});tick(24);onkeyup({key:'w'});tick();key('Escape')");
       const ride=await state();
