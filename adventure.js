@@ -488,6 +488,15 @@ function fieldwork() {
     plot(1,x,side*(5.6+r()*1.5),.32+r()*.48);
     if(x%35===2)plot(2,x,side*17,9+r()*5);
   }
+  // Irregular banks of scanned undergrowth, leaving the central lane and doorways clear.
+  for(const side of [-1,1]){
+    for(let x=-33;x<35;x+=2.1+r()*2.8){
+      const z=side*(3.18+r()*.48);
+      if(blocked(x,z,.38)||villages.some(v=>abs(v.x-x)<1.35 && v.z*side>0 && abs(v.z)<10))continue;
+      for(let j=-1;j<=1;j++)scatterOne(1,x+.54*j,z+side*r()*.35,j===0?.76+r()*.36:.26+r()*.27);
+      scatterOne(0,x+.47,z-side*.39,.22+r()*.24);
+    }
+  }
   for (let { id, g, m, list } of Object.values(bins)) {
     let isTreeLeaf = id === 2 && /leave|foliage|leaf/i.test(m?.name || "");
     let inst = new T.InstancedMesh(g, m, list.length);
@@ -604,7 +613,7 @@ function fieldwork() {
         rad = th * (k < 1 ? 0.06 : 0.18 + 0.06 * (k % 2));
       tmpO.position.set(
         tx + sin(ang) * rad,
-        ty + th * (0.62 + 0.12 * ((k * 3) % 3) * 0.5),
+        ty + th * (0.62 + 0.12 * ((k * 2) % 3) * 0.5),
         tz + cos(ang) * rad,
       );
       tmpO.rotation.set(((k % 3) - 1) * 0.25, ang, ((k % 2) - 0.5) * 0.2);
@@ -614,7 +623,7 @@ function fieldwork() {
       canopyList.push(tmpO.matrix.clone());
     }
   }
-  let cGeo = new T.PlaneGeometry(1, 1);
+  let cGeo = foldedFoliage(1);
   let cInst = new T.InstancedMesh(cGeo, canopyMat, canopyList.length);
   canopyList.forEach((m, i) => cInst.setMatrixAt(i, m));
   cInst.computeBoundingSphere();
@@ -790,7 +799,7 @@ function groundMat() {
         .replace(
           "#include <map_fragment>",
           `
-vec2 uv=vMapUv*vec2(68.,48.);
+vec2 uv=vWPos.xz*.285;
 // Sample the same survey at two scales to break up obvious terrain repetition.
 float patchiness = smoothstep(.14,.86,texture2D(mudARM,vWPos.xz*.042).r);
 vec2 detailUV = mat2(.8,-.6,.6,.8)*uv*2.63;
@@ -812,12 +821,14 @@ vec2 wp=vWPos.xz;
 // Procedural micro-detail grain (sand sparkle, damp soil pebbles & rock strata) for crisp close-up resolution
 float microA=sin(wp.x*19.3+sin(wp.y*13.7))*cos(wp.y*17.9-wp.x*11.1);
 float microB=sin(wp.x*43.1-wp.y*37.7)*cos(wp.x*29.3+wp.y*41.2);
-float microGrain=0.92+0.055*microA+0.032*microB;
+float microGrain=0.92+(0.055*microA+0.032*microB)*(1.-smoothstep(2.,9.,length(vViewPosition)));
 float pool=texture2D(mudARM,wp*.059).r*.55+texture2D(mudARM,wp*.19).g*.45;
 float pockets=path*smoothstep(.64,.91,pool)*smoothstep(.94,.999,vWNorm.y);
-float wetEdge=max(max(wet*(.54+.46*pockets),shore*.88),pockets*.34);
+float basin=texture2D(mudARM,wp*.342+vec2(.24,.71)).g;
+float film=smoothstep(.59,.77,.5*basin+.5*pool-.17*soil.r)*pockets;
+float wetEdge=max(max(wet*(.16+.29*path+.49*film),shore*.88),film*.31);
 vec3 grassCol=grass*mix(vec3(.77,.85,.53),vec3(.63,.99,.59),patchiness)*macro*microGrain;
-vec3 soilCol=soil*vec3(1.12,1.045,.97)*macro*microGrain;
+vec3 soilCol=soil*vec3(.94,.88,.83)*macro*microGrain;
 // Continue the wheel ruts through the port and the temple avenue.
 if(wp.x> -36. && wp.x<1420. && abs(wp.y)<5. && path>.05){
   float offset=.13*sin(wp.x*.33)+.18*sin(wp.x*.095)+.17*(detail.r-.45);
@@ -836,6 +847,10 @@ if(wp.x> -36. && wp.x<1420. && abs(wp.y)<5. && path>.05){
 }
 vec3 rockCol=mineral*(.62+detail*2.55)*vec3(.92,.87,.80)*(0.90+0.12*sin(vWPos.y*6.2+microA*1.5));
 vec3 baseCol=mix(grassCol,soilCol,path);
+if(wp.x> -36. && wp.x<45.){
+  float margin=smoothstep(1.95,3.9,abs(wp.y))*(1.-smoothstep(6.,10.,abs(wp.y)));
+  baseCol*=1.-.39*margin;
+}
 baseCol=mix(baseCol,rockCol,steep*.86);
 vec3 sandCol=vec3(.53,.405,.265)*(.59+.78*soil.r+.26*detail.g)*microGrain;
 baseCol=mix(baseCol,sandCol,vColor.b);
@@ -848,14 +863,14 @@ diffuseColor.rgb=mix(baseCol*vColor.g*(1.-wetEdge*.46)*(.58+.42*arm.r),vec3(.92,
         .replace("#include <color_fragment>", "")
         .replace(
           "#include <normal_fragment_maps>",
-          T.ShaderChunk.normal_fragment_maps.replace(
+          T.ShaderChunk.normal_fragment_maps.replace("mapN.xy *= normalScale;", "mapN.xy *= normalScale * (1.0-.91*film*wet);").replace(
             /texture2D\\?\( normalMap, vNormalMapUv \\?\)/g,
             "mix(mix(texture2D(normalMap,uv*.83),texture2D(mudNormal,uv),path),texture2D(cliffNormal,wallUV),steep)",
           ),
         )
         .replace(
           "#include <roughnessmap_fragment>",
-          "float roughnessFactor=mix(clamp(arm.g*(0.94+0.1*microA),.48,1.),.06,wetEdge);",
+          "float roughnessFactor=mix(clamp(arm.g*(0.94+0.1*microA),.53,1.),.095,wetEdge);",
         );
     s.vertexShader =
       "varying vec3 vWPos; varying vec3 vWNorm;\n" +
@@ -869,7 +884,7 @@ diffuseColor.rgb=mix(baseCol*vColor.g*(1.-wetEdge*.46)*(.58+.42*arm.r),vec3(.92,
   return m;
 }
 // Curved leaflets share one mesh per palm cluster. Instance scale controls the sweep.
-function palmFrond() {
+function palmFrond(steps=36) {
   const xyz=[], rgb=[], indices=[];
   const matrixPoint = (x,y,z,light)=>{
     xyz.push(x,y,z);
@@ -878,14 +893,14 @@ function palmFrond() {
   };
   const rib = u => sin(u*3.07)*.65-u*.55;
   function strip(l,r,f,g){ indices.push(l,r,f,r,g,f); }
-  for(let j=0;j<36;j++) {
-    const u=j/36,v=(j+1)/36;
+  for(let j=0;j<steps;j++) {
+    const u=j/steps,v=(j+1)/steps;
     let k=matrixPoint(-.013,rib(u),u*4.2,1.65);
     matrixPoint(.013,rib(u),u*4.2,1.55);
     matrixPoint(-.013,rib(v),v*4.2,1.5);
     matrixPoint(.013,rib(v),v*4.2,1.4);
     strip(k,k+1,k+2,k+3);
-    if(j<3)continue;
+    if(u<.08)continue;
     for(const side of [-1,1]){
       const span=Math.pow(sin(PI*u),.55)*(.41+.044*sin(42*j+side));
       const tip=.65+u*.22;
@@ -907,12 +922,43 @@ function palmFrond() {
   return geo;
 }
 
+// Bow the leaf clusters away from the branch and tilt grass tips outwards.
+function foldedFoliage(kind) {
+  const tree=kind===1;
+  const g=new T.PlaneGeometry(1,1,tree?5:2,tree?4:2);
+  const p=g.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i), y=p.getY(i), t=y+.5;
+    const depth=tree ? .32-.85*x*x-.6*y*y+.045*sin(11*x+6*y) : t*t*.31-.45*t*x*x;
+    p.setXYZ(i,x,tree?y:t,depth);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 function scatter(fixed, block) {
+  const trunk=new T.CylinderGeometry(.31,.53,1,10,8,true);
+  const verts=trunk.attributes.position;
+  for(let i=0;i<verts.count;i++){
+    const t=verts.getY(i)+.5;
+    const flare=1+.43*Math.exp(-14*t)+.045*sin(i*3.2);
+    verts.setX(i,verts.getX(i)*flare+.49*sin(t*PI));
+    verts.setZ(i,verts.getZ(i)*flare);
+  }
+  trunk.computeVertexNormals();
+  const barkSkin=new T.MeshStandardMaterial({...archTex.wood,color:0x634637,roughness:.92});
+  barkSkin.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace("#include <map_fragment>",`
+      #include <map_fragment>
+      float ridge=fract(vMapUv.y*24.+sin(vMapUv.x*61.)*.118+diffuseColor.r*.8);
+      diffuseColor.rgb*=.64+.45*smoothstep(.03,.2,ridge)-.24*smoothstep(.81,1.,ridge);
+    `);
+  };
   const sets = [[], [], [], []];
   function plant(i, x, y, z, w, h, a) {
     let o = new T.Object3D();
     o.position.set(x, y, z);
-    o.scale.set(w, h, 1);
+    o.scale.set(w, h, i ? w : 1);
     o.rotation.y = a;
     o.updateMatrix();
     sets[i].push(o.matrix);
@@ -935,10 +981,10 @@ function scatter(fixed, block) {
       h = 4 + R() * 8;
     forest.push({ x, z });
     block(x, z, 0.32, h);
-    pole(fixed, brown, x, y + h * 0.47, z, 0.39, h * 1.12, 0.39);
+    mesh(fixed,trunk,barkSkin,x,y+h*.47,z,.46,h*1.07,.46).rotation.y=x+z;
     if (x < -14 || R() < 0.17) {
       for (let k = 0; k < 12; k++)
-        plant(0, x, y + h, z, 1.6, 1.2 + R() * 1.4, k * 2.4);
+        plant(0, x, y + h, z, 1.2+.27*sin(k+x), 1.35 + R() * 1.4, k * 2.4+x);
     } else {
       for (let j = 0; j < 3; j++) {
         let a = j * 2.09;
@@ -977,14 +1023,14 @@ function scatter(fixed, block) {
       plant(f ? 3 : 2, x, height(x, z) - 0.065, z, h * 1.6, h, k * 1.57 + i);
   }
   sets.forEach((arr, i) => {
-    let geom = i ? new T.PlaneGeometry(1,1).translate(0,i===1 ? 0 : .5,0) : palmFrond();
+    let geom = i ? foldedFoliage(i) : palmFrond();
     let mat = new T.MeshStandardMaterial({
       map: [null, crown, reed, fern][i],
       vertexColors: !i,
       side: T.DoubleSide,
       alphaTest: 0.41,
       roughness: 1,
-      color: i === 2 ? 0xb5a873 : i ? 0xced49c : 0xedf4c9,
+      color: i === 2 ? 0xb5a873 : i ? 0xb6c492 : 0xc6dc9d,
     });
     mat.onBeforeCompile = (s) => {
       s.fragmentShader = s.fragmentShader.replace(
@@ -1007,7 +1053,8 @@ function scatter(fixed, block) {
     for (let list of Object.values(bins)) {
       let inst = new T.InstancedMesh(geom, mat, list.length);
       list.forEach((m, j) => {
-        if (!i) m.multiply(new T.Matrix4().makeRotationX(.15*sin(j*2.14)));
+        if (!i) m.multiply(new T.Matrix4().makeRotationX(.38*sin(j*2.14)-.05));
+        if(i===1)m.multiply(new T.Matrix4().makeRotationX(.5*sin(j*2.43)));
         inst.setMatrixAt(j, m);
       });
       inst.receiveShadow = true;
@@ -5188,7 +5235,7 @@ function person(color) {
   // GPU vertex-shader fluttering crimson-gold royal cape (matches loading_art.jpg & loading_art_2.jpg!)
   const uCape = { value: new T.Vector3(0, 0, 0) };
   let capeOpts = {
-    color: 0xbc3211,
+    color: 0x801b0e,
     map: getWeave(),
     roughness: 0.72,
     side: T.DoubleSide,
@@ -5262,8 +5309,8 @@ function person(color) {
       transparent: false,
       emissive: 0xffffff,
       emissiveMap: eTex,
-      emissiveIntensity: 0.28,
-      roughness: 0.72,
+      emissiveIntensity: 0.075,
+      roughness: 0.82,
       metalness: 0.1,
       side: T.DoubleSide,
     };
@@ -5286,7 +5333,7 @@ function person(color) {
     0,
     0,
   );
-  if (player) {
+  {
     const pos = cape.geometry.attributes.position;
     for (let i=0;i<pos.count;i++) {
       const x=pos.getX(i), y=pos.getY(i);
@@ -7696,7 +7743,7 @@ function world() {
     getArchTex: () => archTex,
     getWeave,
     getGranite: () => granite,
-    getCrown: () => crown,
+    getCrown: () => crown, palmFrond,
     brown, cream, gold, red,
     addBoxObstacle: (x, z, rx, rz, h) => obstacles.push({ x, z, rx, rz, h }),
     damagePlayer,

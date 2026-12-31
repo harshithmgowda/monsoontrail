@@ -147,36 +147,58 @@ export function createExpansion(api) {
     _frondMat = new T.MeshStandardMaterial({ map: ft, alphaTest: 0.25, roughness: 0.72, side: T.DoubleSide });
     return _frondMat;
   }
+  const palmBlade=api.palmFrond(18);
+  const frondSkin=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.73});
+  const palmBark=new T.MeshStandardMaterial({...api.getArchTex().wood,color:0x957156,roughness:.91});
   function addPalm(parent, x, y, z, h = 7.5) {
-    const barkMat = new T.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.92 });
-    const leafMat = getFrondMat();
     const lean = sin(x * 0.3 + z * 0.2) * 0.85;
-    tube(parent, barkMat, 0.21, [[x, y - 0.3, z], [x + lean * 0.45, y + h * 0.52, z], [x + lean, y + h, z]]);
-    for (let k = 0; k < 9; k++) {
-      const a = (k / 9) * PI * 2 + (x * 0.17);
-      const fg = new T.PlaneGeometry(1.35, 3.8, 1, 5);
-      const fp = fg.attributes.position;
-      for (let vi = 0; vi < fp.count; vi++) {
-        const py = fp.getY(vi);
-        const f = (py + 1.9) / 3.8; // 0 = trunk crown, 1 = drooping tip
-        fp.setZ(vi, f * f * 1.45);
-      }
-      fg.computeVertexNormals();
-      const frond = new T.Mesh(fg, leafMat);
-      frond.position.set(x + lean + sin(a) * 1.55, y + h + 0.12 - (k % 2) * 0.16, z + cos(a) * 1.55);
-      frond.rotation.set(k % 3 === 0 ? 1.32 : 1.58, a, 0, "YXZ");
+    tube(parent,palmBark,.19,[[x,y-.3,z],[x+lean*.32,y+h*.52,z],[x+lean,y+h,z]]);
+    for (let k=0;k<10;k++) {
+      const frond=new T.Mesh(palmBlade,frondSkin);
+      frond.position.set(x+lean,y+h,z);
+      frond.scale.set(1.18,1.75,.78+.11*sin(k+z));
+      frond.rotation.set(.4*sin(k*2.45),k*2.4+x*.17,0,"YXZ");
+      frond.receiveShadow=true;
       parent.add(frond);
     }
   }
-  function addBanana(parent, x, y, z) {
-    const stem = new T.MeshStandardMaterial({ color: 0x4c7c31, roughness: 0.8 });
-    const leaf = new T.MeshStandardMaterial({ color: 0x579233, roughness: 0.65, side: T.DoubleSide });
-    pole(parent, stem, x, y + 0.95, z, 0.18, 1.9, 0.18);
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * PI * 2;
-      const lm = new T.Mesh(new T.PlaneGeometry(0.65, 2.2), leaf);
-      lm.position.set(x + sin(a) * 0.95, y + 1.85, z + cos(a) * 0.95);
-      lm.rotation.set(1.05, a, 0, "YXZ");
+  // A raised midrib, rolled margins and a drooping tip on each banana blade.
+  // Fine lateral veins run outwards from a pale central rib.
+  const veins=document.createElement("canvas");
+  veins.width=256;veins.height=512;
+  const ink=veins.getContext("2d");
+  ink.fillStyle="#bbc396";ink.fillRect(0,0,256,512);
+  for(let row=-2;row<600;row+=2){
+    for(const side of [-1,1]){
+      ink.strokeStyle=sin(row*19+side)>.12?"#fffbd75a":"#182e114f";
+      ink.beginPath();ink.moveTo(128,row);
+      ink.quadraticCurveTo(128+side*80,row-18,128+side*132,row-52+sin(row)*3);
+      ink.stroke();
+    }
+  }
+  ink.fillStyle="#fff3bb";ink.fillRect(126,0,4,512);
+  const skin=new T.CanvasTexture(veins);
+  skin.colorSpace=T.SRGBColorSpace;
+  const bananaSkin=new T.MeshStandardMaterial({map:skin,bumpMap:skin,bumpScale:.008,vertexColors:true,side:T.DoubleSide,roughness:.54});
+  const blade=new T.PlaneGeometry(1,1,8,24);
+  const bp=blade.attributes.position, shades=[];
+  for(let i=0;i<bp.count;i++){
+    const t=bp.getY(i)+.5, w=bp.getX(i);
+    const width=Math.pow(Math.sin(PI*t),.57)*(.68+.045*sin(i*72));
+    bp.setXYZ(i,w*width,1.1*sin(t*2.9)-.63*w*w*width+.025*sin(i*17),t*2.1);
+    const light=(w===0?1.65:1)+.18*sin(i*1.27);
+    shades.push(.105*light,.235*light,.032*light);
+  }
+  blade.setAttribute("color",new T.Float32BufferAttribute(shades,3));
+  blade.computeVertexNormals();
+  const stalk=new T.MeshStandardMaterial({color:0x52612a});
+  function addBanana(parent,x,y,z) {
+    pole(parent,stalk,x,y+.95,z,.18,1.9,.18);
+    for(let k=0;k<7;k++){
+      const lm=new T.Mesh(blade,bananaSkin);
+      lm.position.set(x,y+1.86,z);
+      lm.rotation.set(.54*sin(k*1.36),k*2.4+x,.2*cos(k),"YXZ");
+      lm.castShadow=lm.receiveShadow=true;
       parent.add(lm);
     }
   }

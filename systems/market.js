@@ -5,7 +5,7 @@ export function marketScene(api){
   const fair=group(scene,-22,0,0), cart=group(scene,-16,floor(-16,2.65),2.65);
   const wood=new T.MeshStandardMaterial({...api.woodMaps,color:0xa97549,roughness:.85});
   const brass=new T.MeshStandardMaterial({color:0xe3a949,metalness:.55});
-  const ember=new T.MeshBasicMaterial({color:0xffdd87});
+  const ember=new T.MeshBasicMaterial({color:0xffcf73,toneMapped:false});
   const cube=new T.BoxGeometry(), orb=new T.SphereGeometry(1,10,7);
   function part(parent,geo,mat,x,y,z,w=1,h=1,d=1){
     const m=new T.Mesh(geo,mat);
@@ -20,13 +20,15 @@ export function marketScene(api){
     temp.position.set(x,y,z);temp.scale.set(w,h,d);temp.rotation.z=roll;temp.updateMatrix();
     batches.get(mat).push(temp.matrix.clone());
   }
-  const cloth=[0xb62c1e,0xf19a26,0x18786c,0xf9c756].map(color=>new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:.97}));
+  const cloth=[0xb62c1e,0xf19a26,0x18786c,0xf9c756].map(color=>new T.MeshStandardMaterial({color,map:api.weave,side:T.DoubleSide,roughness:.87}));
   const flagGeo=new T.BufferGeometry();
-  flagGeo.setAttribute("position",new T.Float32BufferAttribute([0,0,-.5,0,0,.5,.15,-1,0],3));
+  flagGeo.setAttribute("position",new T.Float32BufferAttribute([0,0,-.5,0,0,.5,.12,-.39,0,.16,-1,0],3));
+  flagGeo.setIndex([0,1,2,0,2,3,2,1,3]);
+  flagGeo.setAttribute("uv",new T.Float32BufferAttribute([0,1,1,1,.5,.61,.5,0],2));
   flagGeo.computeVertexNormals();
   const lantern=new T.CylinderGeometry(.78,.78,1,8);
   for(let i=0;i<5;i++){
-    const x=-10+i*5.6,y=floor(x-22,0)+5.55;
+    const x=-10+i*5.6,y=floor(x-22,0)+5.15;
     for(const side of [-1,1]){
       const z=side*4.25, ground=floor(x-22,z);
       instance(wood,x,(y+ground)/2,z,.105,y-ground,.105);
@@ -36,8 +38,14 @@ export function marketScene(api){
       const z=(j-11)*.37,h=y-.85+.047*z*z;
       instance(wood,x,h,z,.026,.026,.39);
       if(j%6===5){
-        instance(ember,x,h-.35,z,.185,.42,.185);
-        for(const side of [-1,1])instance(brass,x,h-.35+.22*side,z,.32,.055,.32);
+        instance(wood,x,h-.085,z,.025,.17,.025);
+        instance(ember,x,h-.39,z,.21,.44,.21);
+        for(let n=0;n<6;n++){
+          const a=n*Math.PI/3;
+          instance(brass,x+.17*Math.cos(a),h-.39,z+.17*Math.sin(a),.019,.46,.019);
+        }
+        instance(brass,x,h-.39,z,.349,.014,.349);
+        for(const side of [-1,1])instance(brass,x,h-.39+.23*side,z,.375,.055,.375);
       }else instance(cloth[(i+j)%4],x,h,z,1,.48+.13*Math.sin(j*2),.33);
     }
   }
@@ -46,6 +54,7 @@ export function marketScene(api){
     const flag=cloth.includes(mat);
     const m=new T.InstancedMesh(flag?flagGeo:mat===ember?lantern:cube,mat,matrices.length);
     matrices.forEach((a,i)=>m.setMatrixAt(i,a));
+    m.receiveShadow=mat!==ember;
     fair.add(m);
     if(flag)flags.push(m);
   }
