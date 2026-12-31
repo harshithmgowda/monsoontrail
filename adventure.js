@@ -4514,8 +4514,6 @@ function audio() {
   startNature();
   startMusic();
 }
-// Emotional RDR2 × Indian Frontier procedural soundtrack:
-// D Dorian nylon/steel guitar arpeggios + breathy bansuri/wooden flute solo + warm cello/tanpura fifth drone + dynamic heartbeat drum!
 // Peaceful morning birdsong, distant koel calls & quiet dusk crickets (zero harsh static/waterfall roar!)
 function startNature() {
   if (natureTimer || !ctx) return;
@@ -4610,135 +4608,82 @@ function startNature() {
 function startMusic() {
   if (musicTimer || !ctx) return;
   musicGain = ctx.createGain();
-  musicGain.gain.value = 0.58;
+  // Rain on the Lotus Pond — original six-beat phrases in D major pentatonic.
+  const beat = .94, tonic = 146.832;
+  const hz = n => tonic * 2 ** (n/12);
+  musicGain.gain.value = 0;
   musicGain.connect(gain);
-  // Subtle warm breathing D2 + A2 tanpura/cello drone
-  [73.42, 110.0, 146.83].forEach((fr, i) => {
-    let o = ctx.createOscillator(),
-      f = ctx.createBiquadFilter(),
-      g = ctx.createGain(),
-      lfo = ctx.createOscillator(),
-      lg = ctx.createGain();
-    o.type = "sine";
-    o.frequency.value = fr;
-    f.type = "lowpass";
-    f.frequency.value = i === 0 ? 160 : 240;
-    g.gain.value = i === 0 ? 0.028 : i === 1 ? 0.016 : 0.012;
-    lfo.frequency.value = 0.14 + i * 0.07;
-    lg.gain.value = 0.012;
-    lfo.connect(lg).connect(g.gain);
-    o.connect(f).connect(g).connect(musicGain);
+  const room = ctx.createGain();
+  room.connect(musicGain);
+  // Two quiet, filtered reflections let notes fade into the landscape.
+  for (const [seconds,pan] of [[.31,-.48],[.51,.48]]) {
+    const delay=ctx.createDelay(), filter=ctx.createBiquadFilter();
+    const wet=ctx.createGain(), side=ctx.createStereoPanner();
+    delay.delayTime.value=seconds;
+    filter.frequency.value=1250;
+    wet.gain.value=.115;
+    side.pan.value=pan;
+    room.connect(delay).connect(filter).connect(wet).connect(side).connect(musicGain);
+  }
+  const wave = partials => ctx.createPeriodicWave(new Float32Array(partials.length),new Float32Array(partials));
+  const reed=wave([0,1,.15,.055,.012]), string=wave([0,1,.39,.17,.09,.035,.014]);
+  function voice(shape,n,t,duration,peak,attack,pan){
+    const o=ctx.createOscillator(), env=ctx.createGain(), side=ctx.createStereoPanner();
+    o.setPeriodicWave(shape);
+    o.frequency.value=hz(n);
+    side.pan.value=pan;
+    env.gain.setValueAtTime(0,t);
+    env.gain.linearRampToValueAtTime(peak,t+attack);
+    if(shape===reed){
+      o.detune.setValueAtTime(-24,t);
+      o.detune.linearRampToValueAtTime(0,t+.17);
+      for(let i=1;i*.11<duration-.18;i++)
+        o.detune.linearRampToValueAtTime(4*Math.sin(i*2.85),t+.17+i*.11);
+      env.gain.linearRampToValueAtTime(peak*.74,t+duration*.62);
+    }
+    env.gain.exponentialRampToValueAtTime(.0001,t+duration);
+    o.connect(env).connect(side).connect(room);
+    o.start(t);o.stop(t+duration+.02);
+  }
+  // A slow tonic and fifth under the answering string and flute lines.
+  for(const [n,level] of [[-12,.023],[-5,.012],[0,.016]]){
+    const o=ctx.createOscillator(), env=ctx.createGain();
+    o.frequency.value=hz(n);
+    env.gain.value=level;
+    o.connect(env).connect(room);
     o.start();
-    lfo.start();
-  });
-  function pluckGuitar(freq, t, vol = 0.09) {
-    if (!ctx || !musicGain) return;
-    let o = ctx.createOscillator(),
-      o2 = ctx.createOscillator(),
-      g = ctx.createGain(),
-      f = ctx.createBiquadFilter();
-    o.type = "triangle";
-    o.frequency.setValueAtTime(freq, t);
-    o2.type = "sawtooth";
-    o2.frequency.setValueAtTime(freq * 2, t);
-    f.type = "lowpass";
-    f.frequency.setValueAtTime(1900, t);
-    f.frequency.exponentialRampToValueAtTime(340, t + 1.9);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.014);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
-    let g2 = ctx.createGain();
-    g2.gain.value = 0.18;
-    o.connect(f);
-    o2.connect(g2).connect(f);
-    f.connect(g).connect(musicGain);
-    o.start(t);
-    o2.start(t);
-    o.stop(t + 2.5);
-    o2.stop(t + 2.5);
   }
-  function playFlute(freq, t, dur = 1.9, vol = 0.068) {
-    if (!ctx || !musicGain) return;
-    let o = ctx.createOscillator(),
-      g = ctx.createGain(),
-      vib = ctx.createOscillator(),
-      vg = ctx.createGain(),
-      lp = ctx.createBiquadFilter();
-    o.type = "sine";
-    o.frequency.setValueAtTime(freq * 0.97, t);
-    o.frequency.exponentialRampToValueAtTime(freq, t + 0.18);
-    vib.frequency.value = 5.1;
-    vg.gain.value = freq * 0.009;
-    vib.connect(vg).connect(o.frequency);
-    lp.type = "lowpass";
-    lp.frequency.value = 1400;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.28);
-    g.gain.setValueAtTime(vol * 0.85, t + dur * 0.65);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(lp).connect(g).connect(musicGain);
-    o.start(t);
-    vib.start(t);
-    o.stop(t + dur + 0.1);
-    vib.stop(t + dur + 0.1);
-  }
-  function playPulse(t, vol = 0.09) {
-    if (!ctx || !musicGain) return;
-    let o = ctx.createOscillator(),
-      g = ctx.createGain();
-    o.type = "sine";
-    o.frequency.setValueAtTime(86, t);
-    o.frequency.exponentialRampToValueAtTime(38, t + 0.19);
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-    o.connect(g).connect(musicGain);
-    o.start(t);
-    o.stop(t + 0.26);
-  }
-  // Classic frontier D-Dorian chord progression (Dm - C - Bb - Am - Gm - F - C - Dm)
-  const chords = [
-    [146.83, 220.0, 261.63, 349.23],
-    [130.81, 196.0, 261.63, 329.63],
-    [116.54, 174.61, 233.08, 293.66],
-    [110.0, 164.81, 220.0, 261.63],
-    [196.0, 233.08, 293.66, 392.0],
-    [174.61, 220.0, 261.63, 349.23],
-    [130.81, 196.0, 261.63, 329.63],
-    [146.83, 220.0, 293.66, 349.23],
+  const strings=[[0,7,16],[4,9,12],[2,7,14],[0,9,16],[7,12,21],[4,12,19],[2,9,14],[0,7,12]];
+  // [beat, semitones above D3, duration in beats]. Leave space for birds and rain.
+  const phrases=[
+    [[1,16,1.7],[3,19,1],[4,14,2]],
+    [[.5,12,2.5],[3.5,9,1.7]],
+    [],[[0,9,1.3],[1.5,12,1.2],[3,16,2.8]],
+    [[1,21,1.6],[3,19,2.7]],[],
+    [[0,16,1.4],[1.5,14,1.6],[3.5,9,1.8]],
+    [[0,7,1.5],[2,12,3.4]]
   ];
-  const melody = [
-    587.33, 0, 523.25, 440.0, 523.25, 0, 392.0, 0, 440.0, 523.25, 587.33,
-    659.25, 587.33, 0, 523.25, 440.0, 349.23, 392.0, 440.0, 0, 523.25, 440.0,
-    392.0, 0, 440.0, 0, 349.23, 329.63, 293.66, 0, 0, 0,
-  ];
-  let step = 0;
-  musicTimer = setInterval(() => {
-    if (!ctx || ctx.state !== "running") return;
-    const nowT = ctx.currentTime + 0.04;
-    const bar = Math.floor(step / 4) % chords.length;
-    const beat = step % 4;
-    const ch = chords[bar];
-    const danger =
-      typeof predators !== "undefined" &&
-      predators.some((pr) => pr.hp > 0 && dist(pr, p || { x: 0, z: 0 }) < 20);
-    const gallop =
-      typeof p !== "undefined" && p && p.mode === "horse" && keys.shift;
-    // Duck music gently during NPC dialogues and cutscenes
-    const duck = speaker || cut ? 0.28 : 0.62;
-    musicGain.gain.setTargetAtTime(duck, nowT, 0.25);
-    // Acoustic guitar fingerpicking pattern
-    pluckGuitar(ch[beat], nowT, beat === 0 ? 0.088 : 0.062);
-    if (beat === 1 || beat === 3)
-      pluckGuitar(ch[(beat + 1) % 4] * 1.0, nowT + 0.29, 0.042);
-    // Soaring bansuri / frontier flute solo every 2nd beat
-    const mNote = melody[step % melody.length];
-    if (mNote && (!speaker || step % 4 === 0))
-      playFlute(mNote, nowT + 0.06, 1.85, 0.056);
-    // Subtle frontier heartbeat drum during combat / predator encounter / gallop
-    if ((danger || gallop) && (beat === 0 || beat === 2))
-      playPulse(nowT, danger ? 0.12 : 0.07);
-    step++;
-  }, 620);
+  let bar=0,next=ctx.currentTime+.08,volume=-1;
+  function schedule(){
+    if(ctx.state!=="running")return;
+    const now=ctx.currentTime;
+    const target=speaker || cut || storyEngine?.isOverlayOpen() ? .16 : .56;
+    if(volume!==target){
+      musicGain.gain.setTargetAtTime(target,now,target<volume?.12:.65);
+      volume=target;
+    }
+    if(next>now+.45)return;
+    next=Math.max(next,now+.04);
+    const index=bar%8, notes=strings[index];
+    notes.forEach((n,i)=>voice(string,n,next+beat*[0,2,4.5][i],3.9,[.067,.044,.032][i],.045,i===1?.28:-.23));
+    const melody=phrases[(index+(Math.floor(bar/8)%2)*4)%8];
+    for(const [offset,n,length] of melody)
+      voice(reed,n,next+offset*beat,length*beat,.043,.23,.09);
+    next+=6*beat;
+    bar++;
+  }
+  schedule();
+  musicTimer=setInterval(schedule,120);
 }
 function roarSfx(isLion = false) {
   if (!ctx || !gain) return;
