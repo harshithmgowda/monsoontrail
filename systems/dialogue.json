@@ -1,0 +1,27 @@
+{
+  "Devendra": {
+    "You have Raghav’s eyes. He sewed this letter into the lining of my saddlebag ten rains ago.": "devendra0",
+    "The toll men searched every boat I took. Yesterday the last watchman left the pier. Read what your father wrote.": "devendra1",
+    "Then take the packet resting beside the lantern. Look beneath your own roof before chasing the sea.": "devendra2",
+    "Toll collectors watched every rider out of the capital. Read the letter by the lantern—you will understand.": "devendra3",
+    "Cold words for a son of Raghav. Still, my promise to him is kept. The packet lies beside the stall.": "devendra4"
+  },
+  "Meera": {
+    "Follow the lanterns, Veer. The tide is turning.": "meera0",
+    "So the journal finally surfaced. Your father often stood at this pier listening to the western tide before storms.": "meera1",
+    "Gather provisions at the stalls, then take the western pier road. Malabar holds the first piece he hid.": "meera2",
+    "Good. When you reach Malabar, speak softly and trust the salt-stained hands, not the gilded toll masters.": "meera3",
+    "He sailed west with two sealed brass cylinders. Only one merchant at Pepper Quay still remembers their mark.": "meera4",
+    "The waxed chest never sank—the night tide carried it across the channel straight to Tide Isle.": "meera5"
+  },
+  "Veer": {
+    "May I stop for a moment?": "veer1",
+    "What have you heard?": "veer2",
+    "He took Devendra’s seal! Wait… someone’s under that cart!": "veer3",
+    "I buried an empty urn for him. You let me believe he was dead.": "veer4",
+    "Thank you, friend. I will protect his work.": "veer5",
+    "Who sent you? Why wait so long?": "veer6",
+    "I will bring back the truth for every village.": "veer8",
+    "What else do you know of his disappearance?": "veer9"
+  }
+}

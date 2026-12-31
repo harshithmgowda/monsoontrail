@@ -4482,11 +4482,11 @@ function settings(back) {
     level.disabled=!voices.supported || !toggle.checked;
     sample.disabled=level.disabled || !vol || !Number(level.value);
     status.textContent=!voices.supported ? "Speech unavailable · Subtitles are on" :
-      sample.disabled ? "Voices muted · Subtitles are on" : "English · Uses your device’s voices";
+      sample.disabled ? "Voices muted · Subtitles are on" : voices.description();
   }
   toggle.onchange=()=>{prefs.voices=toggle.checked;syncVoices();remember()};
   level.oninput=()=>{prefs.speechVolume=+level.value;syncVoices();remember()};
-  sample.onclick=()=>voices.play([["Veer","Meera, which road leads to the sea?"],["Meera","Follow the lanterns, Veer. The tide is turning."]],
+  sample.onclick=()=>voices.play([["Veer","What else do you know of his disappearance?"],["Meera","He sailed west with two sealed brass cylinders. Only one merchant at Pepper Quay still remembers their mark."]],
     (name,text)=>status.textContent=name+" — "+text,
     ok=>status.textContent=ok?"Preview complete":"Speech unavailable · Check your device’s English voices");
   syncVoices();
