@@ -13,6 +13,12 @@ export const settlements = [
   [1170,1480,"Ragihalli","Sarasu","Somu","Finger millet","A good head of ragi curls like a sleeping hand.","Follow the north road for the dye yards. You will smell them before you see them."],
   [920,-950,"Jenumane","Nila","Mani","Wild honey","When the hill flowers open, the honey turns almost white.","Take wax to the potters in the west. They use it to seal the jars."],
   [580,-950,"Mannuru","Radha","Deva","Water jars","We bury the water jars up to their necks to keep the water cool.","The honey sellers are due from the east. My children have been watching the road all day."],
+  [460,1040,"Reshmehalli","Vasanti","Giri","Silk loom","Hold this thread up against the sky. The red turns gold at dusk.","A weaver at High Pass once wove a whole monsoon into a sari. The hem was silver rain."],
+  [780,1480,"Tenekere","Belli","Kiran","Seed granary","My grandmother stored these seeds in ash. They sprouted after three dry years.","The southern track leads to Ragihalli. Listen for the sound of the threshing sticks."],
+  [1200,-950,"Kadujenu","Megha","Linga","Forest wax","A single hive gave us enough wax to light the whole lane on festival night.","Leave the comb near the trunk alone. That is where the next swarm begins."],
+  [920,-680,"Mannina Kote","Girija","Bhima","Lamp kiln","We shape the lip of every lamp by hand so the wick never slips.","You can tell when the kiln is ready by the colour of the smoke."],
+  [1680,-520,"Arasikere","Sumati","Veena","Banner looms","See the empty spaces between the birds? That is how the wind gets through.","The carvers in Hampi use our cloth to lift the dust from the stone."],
+  [1490,1080,"Akki Bayalu","Chitra","Dinu","Rice terraces","We share our first sheaf with the cranes. They guard the rest from beetles.","The palace cooks came for rice and stayed for the songs."],
 ].map(([x,z,name,first,second,trade,tale,news],i)=>({x,z,name,first,second,trade,tale,news,id:33+i}));
 
 // Shared junctions are deliberately split for the route planner.
@@ -21,17 +27,17 @@ function road(...points){
   for(let i=1;i<points.length;i++) eastRoads.push([...points[i-1],...points[i]]);
 }
 road([1420,0],[1540,0],[1680,0],[1880,0],[2120,0],[2270,0],[2480,0]);
-road([1500,-1230],[1680,-670],[1680,-300],[1680,0]);
+road([1500,-1230],[1680,-670],[1680,-520],[1680,-300],[1680,0]);
 road([1680,-300],[2120,-300],[2480,-300],[2480,0],[2480,340],[2270,340],[1880,340],[1880,480],[1540,480],[1540,0]);
 road([2120,-300],[2120,0]);
 road([1880,0],[1880,340]);
 road([2270,0],[2270,340]);
 road([1270,170],[1270,480],[1540,480]);
 road([1880,480],[1880,760],[1800,900]);
-road([220,450],[220,740],[460,740],[910,740],[910,1080],[1170,1080],[1800,1080],[1800,900]);
-road([460,740],[460,1340],[460,1480],[1170,1480],[1170,1080]);
-road([580,-710],[580,-950],[920,-950],[920,-420]);
-road([920,-950],[1500,-950],[1500,-1230]);
+road([220,450],[220,740],[460,740],[910,740],[910,1080],[1170,1080],[1490,1080],[1800,1080],[1800,900]);
+road([460,740],[460,1040],[460,1340],[460,1480],[780,1480],[1170,1480],[1170,1080]);
+road([580,-710],[580,-950],[920,-950],[920,-680],[920,-420]);
+road([920,-950],[1200,-950],[1500,-950],[1500,-1230]);
 road([360,0],[500,0],[632,0],[680,0]);
 
 export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist,houseWindows,lamps,weave}){
@@ -119,6 +125,9 @@ export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist
       for(const side of [-1,1])solid(x+side*2.85,z-s*5,.1,.1,2.85);
       if(i%2)solid(x,z-s*4.8,1.85,.44,.93);
     }
+    if(town.id>=45)for(const side of [-1,1])for(const sign of [-1,1]){
+      part('shade',side*5.6,.04,sign*16.5,4,1,7,0xffffff);
+    }
     if(town.ring){
       for(const {dx,dz,theta,i} of town.ring){
         building(dx,dz,theta+Math.PI,town.fort?1:.72,town.id+i,town.fort);
@@ -133,7 +142,7 @@ export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist
       if(index!==1) home(11+j*9,14,index+j+2);
     }
     // A paved market crossing with inlaid borders and shaded pottery stalls.
-    if(town.id>=40){
+    if(town.id>=40 && town.id!==46 && town.id!==50){
       for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
         const rim=Math.max(Math.abs(i),Math.abs(j))===4;
         part("stone",i*1.37,-.063,j*1.37,1.35,.17,1.35,rim?0x95664c:[0xc5a886,0xc4ab8f,0xb19678][Math.abs(i+7*j)%3]);
@@ -238,6 +247,25 @@ export function buildDistricts(T,scene,archTex,obstacles,height,{camps,trailDist
       }
     }else{
       const craft=3+(index-3)%4;
+      if(town.id>=45){
+        // Workshops have a roofed working bay, field villages an open threshing yard.
+        const field=craft===5;
+        for(const x of [-30,-20,-10]){
+          for(const z of [-30,-8]){
+            part("wood",x,field?.64:2,z,.22,field?1.28:4,.22,timber);
+            solid(x,z,.13,.13,field?1.28:4);
+          }
+        }
+        if(field){
+          for(const z of [-30,-8])for(const h of [.48,1.06])part("wood",-20,h,z,20,.13,.12,timber);
+          for(const z of [-30,-8])solid(-20,z,10,.12,1.15);
+        }else{
+          for(const x of [-25,-15]){
+            part("roof",x,4,-19,10.5,2.55,23.4,0xac6843);
+            for(const z of [-30,-8])part("wood",x,3.87,z,10.5,.32,.31,timber);
+          }
+        }
+      }
       for(let i=0;i<6;i++)for(let j=0;j<5;j++){
         const x=-11-i*3.6,z=-11-j*3.6;
         if(craft===3){

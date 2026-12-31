@@ -19,7 +19,7 @@ const {pathToFileURL} = require("node:url");
       };
       window.tick=(n=1)=>{while(n--) loop(now+=60)};
       window.key=k=>{onkeydown({key:k,preventDefault(){}});onkeyup({key:k})};
-      localStorage.monsoonPrefs=JSON.stringify({quality:0,grade:0,cover:.36,shade:0,reach:.65,reflections:false,fps:false});
+      localStorage.monsoonPrefs=JSON.stringify({quality:1,grade:1,cover:.72,shade:1,reach:1,reflections:false,fps:false});
     });
     const run=(s)=>page.evaluate(s);
     const shot=async s=>{await page.waitForTimeout(820);await page.screenshot({path:"review-"+s+".jpg",quality:92})};
@@ -34,6 +34,49 @@ const {pathToFileURL} = require("node:url");
       await run("document.querySelector('#loader')?.click();tick(2)");
     };
     const leave=()=>run("key('Escape');pauseTools.lastElementChild.click()");
+    if(process.argv.includes("--courier")){
+      const press=async label=>page.locator("article button").filter({hasText:label}).first().evaluate(el=>el.click(),undefined,{timeout:6000});
+      const state=()=>run("JSON.parse(localStorage.trail1_freeroam)");
+      await enter(460,740);
+      await run("key('e');tick()");
+      await press("Courier work");
+      await press("Accept delivery");
+      const parcel=await state();
+      assert.equal(parcel.parcel,40);
+      assert.equal(parcel.pin.name,"Reshmehalli");
+      await leave();
+      // Simulate the travel leg by restoring the saved character at the destination.
+      await page.evaluate(s=>{
+        localStorage.trail1_freeroam=JSON.stringify({...s,x:460,z:1040});
+        buttons.children[3].click();
+      },parcel);
+      await page.waitForTimeout(1100);
+      await run("tick(3);key('e');tick()");
+      await press("Deliver shuttles");
+      await press("Continue");
+      const delivered=await state();
+      assert.equal(delivered.parcel,null);
+      assert.equal(delivered.silver,parcel.silver+25);
+      assert.equal(delivered.honor,parcel.honor+3);
+      assert(delivered.promises.delivery40);
+      await leave();
+      for(const [x,z,name] of [[460,1040,"silk"],[780,1480,"seed"],[1200,-950,"wax"],[920,-680,"kiln"],[1680,-520,"loom"],[1490,1080,"rice"]]){
+        await enter(x,z,0);
+        assert.match(await run("hint.textContent"),/Speak/,name);
+        await shot("forest-"+name);
+        await leave();
+      }
+      await enter(460,988,0,"horse");
+      await run("onkeydown({key:'w'});tick(24);onkeyup({key:'w'});tick();key('Escape')");
+      const ride=await state();
+      assert(ride.z<984 && ride.mode==="horse");
+      await run("pauseTools.lastElementChild.click()");
+      await enter(-28,0,1.57);
+      await shot("festival-lane");
+      assert.deepEqual(errors,[]);
+      console.log("Six village interactions, restored delivery and reward OK");
+      return;
+    }
     await enter(1680,-300);
     console.log(await run("[hint.textContent,objective.textContent,JSON.parse(localStorage.trail1_freeroam).visited]"));
     await shot("hampi-town");

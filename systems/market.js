@@ -26,12 +26,37 @@ export function marketScene(api){
   flagGeo.setIndex([0,1,2,0,2,3,2,1,3]);
   flagGeo.setAttribute("uv",new T.Float32BufferAttribute([0,1,1,1,.5,.61,.5,0],2));
   flagGeo.computeVertexNormals();
+  // Warm halos share one depth-tested sprite texture, with the brass cage still visible.
+  const glow=document.createElement("canvas");
+  glow.width=glow.height=64;
+  const ctx=glow.getContext("2d"), falloff=ctx.createRadialGradient(32,32,0,32,32,32);
+  falloff.addColorStop(0,"#ffe4ac");
+  falloff.addColorStop(.23,"#ffa53777");
+  falloff.addColorStop(1,"#ff741000");
+  ctx.fillStyle=falloff;
+  ctx.fillRect(0,0,64,64);
+  const glowMat=new T.SpriteMaterial({map:new T.CanvasTexture(glow),transparent:true,
+    blending:T.AdditiveBlending,depthWrite:false,opacity:.58});
+  const flowers=[0xeb8019,0xb32912,0xffbf36].map(color=>new T.MeshStandardMaterial({color,roughness:.96}));
   const lantern=new T.CylinderGeometry(.78,.78,1,8);
   for(let i=0;i<5;i++){
     const x=-10+i*5.6,y=floor(x-22,0)+5.15;
     for(const side of [-1,1]){
       const z=side*4.25, ground=floor(x-22,z);
-      instance(wood,x,(y+ground)/2,z,.105,y-ground,.105);
+      instance(wood,x,(y+ground)/2,z,.16,y-ground,.16);
+      for(const h of [.23,.86,2.86,3.36]){
+        instance(wood,x,ground+h,z,.24,.17,.24);
+        instance(brass,x,ground+h+.1,z,.25,.038,.25);
+      }
+      // Garlands hang between the festival uprights, outside the riding lane.
+      if(i<4)for(let n=0;n<51;n++){
+        const u=n/50;
+        const top=y*(1-u)+(floor(x-16.4,0)+5.15)*u;
+        const sag=.55+.68*Math.sin(Math.PI*u);
+        const mat=flowers[Math.floor(n/4+i)%3];
+        instance(mat,x+5.6*u,top-sag,z,.15,.15,.14);
+        if(n%10===5)for(let j=1;j<=3;j++)instance(mat,x+5.6*u,top-sag-.1*j,z,.11,.125,.11);
+      }
       instance(brass,x,y,z,.17,.21,.17);
     }
     for(let j=0;j<23;j++){
@@ -40,6 +65,10 @@ export function marketScene(api){
       if(j%6===5){
         instance(wood,x,h-.085,z,.025,.17,.025);
         instance(ember,x,h-.39,z,.21,.44,.21);
+        const halo=new T.Sprite(glowMat);
+        halo.position.set(x,h-.39,z);
+        halo.scale.setScalar(1.65);
+        fair.add(halo);
         for(let n=0;n<6;n++){
           const a=n*Math.PI/3;
           instance(brass,x+.17*Math.cos(a),h-.39,z+.17*Math.sin(a),.019,.46,.019);
@@ -52,7 +81,7 @@ export function marketScene(api){
   const flags=[];
   for(const [mat,matrices] of batches){
     const flag=cloth.includes(mat);
-    const m=new T.InstancedMesh(flag?flagGeo:mat===ember?lantern:cube,mat,matrices.length);
+    const m=new T.InstancedMesh(flag?flagGeo:mat===ember?lantern:flowers.includes(mat)?orb:cube,mat,matrices.length);
     matrices.forEach((a,i)=>m.setMatrixAt(i,a));
     m.receiveShadow=mat!==ember;
     fair.add(m);

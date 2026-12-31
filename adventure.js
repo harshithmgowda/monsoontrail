@@ -497,6 +497,18 @@ function fieldwork() {
       scatterOne(0,x+.47,z-side*.39,.22+r()*.24);
     }
   }
+  // Break up the open verges around the forest crossings with shaded approaches.
+  for(const t of settlements.slice(12)){
+    for(const side of [-1,1])for(const sign of [-1,1]){
+      const x=t.x+side*35,z=t.z+sign*13;
+      plot(2,x,z,10+r()*6);
+      const ax=t.x+side*5.6,az=t.z+sign*(15+r()*3);
+      scatterOne(2,ax,az,9+r()*4);
+      obstacles.push({x:ax,z:az,r:.34,h:t.h+7});
+      for(let j=0;j<8;j++)scatterOne(1,ax+sin(j)*.64,az+cos(j)*2.3,.42+r()*.52);
+      for(let i=0;i<6;i++)plot(1,x+sin(i)*2,z+cos(i)*2,.45+r()*.66);
+    }
+  }
   for (let { id, g, m, list } of Object.values(bins)) {
     let isTreeLeaf = id === 2 && /leave|foliage|leaf/i.test(m?.name || "");
     let inst = new T.InstancedMesh(g, m, list.length);
@@ -655,7 +667,7 @@ function detailTick() {
       inst.boundingSphere.radius;
     inst.visible =
       d <
-      (id === 0 ? 72 : ([21, 15, 25][id] + quality * 8) * (prefs.reach || 1));
+      (id === 0 ? 72 : ([21, 20, 44][id] + quality * 8) * (prefs.reach || 1));
     inst.count = Math.ceil(n * (id === 1 ? prefs.cover || 1 : 1));
   }
 }
@@ -2760,9 +2772,50 @@ function markTown({x,z,name}) {
   close();
   say("Route marked · "+name);
 }
+// Stable camp IDs keep deliveries compatible with existing saves.
+const consignments=[
+  [40,45,"shuttles","The flood took the loom shuttles. We fired clay replacements overnight.","The looms can sing again. The first cloth is for the potters."],
+  [45,46,"silk wraps","Our seed keepers need these wraps before the next rain.","Not a single seed got wet. Take your share."],
+  [46,50,"heirloom seed","Carry this seed east. The last flood ruined their nursery.","My mother thought we had lost this variety forever."],
+  [43,48,"beeswax","The lamp makers need this wax for a new mould.","Tonight every doorstep will have a lamp."],
+  [48,47,"clay lamps","Take these lamps north for the honey gatherers. They return after dark.","We will mark the forest path with your lights."],
+  [33,49,"a stone seal","Please take this seal to the banner makers. It bears the mark of our guild.","Now we can stamp the banners in time for the procession."],
+];
+function deliveryChoices(t){
+  const active=consignments.find(([from])=>from===p.parcel);
+  if(active){
+    const [from,to,cargo,,thanks]=active;
+    if(t.id!==to)button("Track "+cargo+" · "+camps[to].name,()=>markTown(camps[to]));
+    else button("Deliver "+cargo+" · +25 silver",()=>{
+      if(p.parcel!==from)return;
+      p.parcel=null;
+      p.promises["delivery"+from]=true;
+      p.silver+=25;
+      honor(3,t.name);
+      if(pin?.name===t.name){pin=null;lastRoute="";}
+      save();
+      panel(t.name+" · Delivery complete","<p>"+thanks+"</p><p>+25 silver · +3 honor</p>",null);
+      button("Continue",close);
+    });
+    return;
+  }
+  const job=consignments.find(([from])=>from===t.id && !p.promises["delivery"+from]);
+  if(!job)return;
+  const [from,to,cargo,request]=job;
+  button("Courier work · "+camps[to].name,()=>{
+    panel("Carry "+cargo,"<p>"+request+"</p><p>Speak to either resident in "+camps[to].name+" · 25 silver and 3 honor</p>",null);
+    button("Accept delivery",()=>{p.parcel=from;markTown(camps[to]);});
+    button("Maybe later",close);
+  });
+}
 function directory(back) {
   panel("Village roads","<p>Choose a route to follow. Reach the village centre to unlock caravan travel.</p>",null);
   for(const t of settlements) button(t.name+" · "+t.trade+" · "+Math.round(dist(p,t))+" m",()=>markTown(t));
+  const order=consignments.find(([from])=>from===p.parcel) || consignments.find(([from])=>!p.promises["delivery"+from]);
+  if(order){
+    const active=p.parcel===order[0],dest=camps[order[active?1:0]];
+    button((active?"Deliver "+order[2]:"Courier work")+" · "+dest.name,()=>markTown(dest));
+  }
   button("Veer’s home · Rest",()=>markTown({x:-27.75,z:homeZ()+2.85,name:"Veer’s home"}));
   button("Back",back);
 }
@@ -2777,6 +2830,7 @@ function greet(a) {
       button("What do you do here?",()=>speak("Tell me about "+t.trade.toLowerCase()+".",a.line));
       button("Any news?",()=>speak("What have you heard?",(a.name===t.first?t.second:t.first)+" told me this — “"+(a.name===t.first?t.news:t.tale)+"”"));
       button("Show me the roads",()=>directory(()=>greet(a)));
+      deliveryChoices(t);
       button("Farewell",close);
       if(voices.enabled()) button("Replay voices",replay);
     };
@@ -5930,6 +5984,17 @@ function plateau(x,z) {
     + 2*sin(x*.032 + z*.024) + 1.4*cos(x*.05 - z*.033);
 }
 const outerCamps = camps.slice(8);
+// Interpolate along the new trade roads, with flat landings at the endpoints.
+// Bound each blend to a corridor so the surrounding ridges retain their relief.
+const tradeGrades=eastRoads.flatMap(([x,z,u,v])=>{
+  const a=outerCamps.find(t=>t.x===x && t.z===z);
+  const b=outerCamps.find(t=>t.x===u && t.z===v);
+  if(!(a?.id>=45 || b?.id>=45))return [];
+  const len=hypot(u-x,v-z);
+  return [{x,z,dx:(u-x)/len,dz:(v-z)/len,len,start:a?.h??T.MathUtils.lerp(wild(x,z),plateau(x,z),.76),
+    end:b?.h??T.MathUtils.lerp(wild(u,v),plateau(u,v),.76),left:min(x,u)-64,right:max(x,u)+64,
+    top:min(z,v)-64,bottom:max(z,v)+64}];
+});
 function height(x, z) {
   let edge = max(abs(x) - 144, abs(z) - 96);
   if (edge <= 0) return heart(x, z);
@@ -5954,6 +6019,15 @@ function height(x, z) {
     const k=clamp((69-abs(x-1030))/21,0,1)*clamp((54-abs(z))/21,0,1);
     h=T.MathUtils.lerp(h,5.2,k*k*(3-2*k));
   }
+  if(z>650 || z< -260)for(const g of tradeGrades){
+    if(x<g.left || x>g.right || z<g.top || z>g.bottom)continue;
+    const along=clamp((x-g.x)*g.dx+(z-g.z)*g.dz,0,g.len);
+    const lateral=hypot(x-g.x-g.dx*along,z-g.z-g.dz*along);
+    const w=clamp((64-lateral)/48,0,1);
+    const t=clamp((along-46)/max(1,g.len-92),0,1);
+    const grade=g.start+(g.end-g.start)*t*t*(3-2*t);
+    h=T.MathUtils.lerp(h,grade,w*w*(3-2*w));
+  }
   for (let a of outerCamps) {
     const rMax = a.id>=33 ? 76 : a.id === 21 ? 22 : a.id === 23 ? 32 : 50;
     const rSpan = a.id === 21 ? 10 : a.id === 23 ? 14 : 23;
@@ -5969,8 +6043,33 @@ function height(x, z) {
 const travelRingGeometry=new T.TorusGeometry(.55,.055,8,24);
 const chunks = new Map(),
   roadsides = [],
-  trunk = new T.CylinderGeometry(0.28, 0.47, 1, 7),
+  trunk = forestTrunk(),
   bark = new T.MeshStandardMaterial({ color: 0x503725 });
+// Bake forks into a single instanced mesh so a forest needs no extra branch draws.
+function forestTrunk(){
+  const main=new T.CylinderGeometry(.155,.47,1,9,6,true);
+  const pos=main.attributes.position;
+  for(let i=0;i<pos.count;i++){
+    const h=pos.getY(i)+.5;
+    pos.setX(i,pos.getX(i)+.26*sin(h*5));
+    pos.setZ(i,pos.getZ(i)+.18*sin(h*7));
+  }
+  main.computeVertexNormals();
+  const parts=[main];
+  for(let n=0;n<3;n++){
+    const a=n*2.094;
+    const limb=new T.CylinderGeometry(.055,.175,1,6,1,true);
+    // Axes are scaled differently by the per-tree instance matrix.
+    const v=limb.attributes.position;
+    for(let i=0;i<v.count;i++){
+      const t=v.getY(i)+.5;
+      v.setXYZ(i,v.getX(i)-.08+1.62*t*sin(a),.135+.04*n+.254*t+v.getZ(i)*.085,1.62*t*cos(a)+v.getZ(i)-.16);
+    }
+    limb.computeVertexNormals();
+    parts.push(limb);
+  }
+  return mergeGeometries(parts);
+}
 // A shared clump with bent, tapered blades. Only nearby terrain draws these.
 function grassClump(){
   const pos=[],col=[];
@@ -6076,7 +6175,8 @@ function regionTile(i, j) {
       instance(0, X, Y + h * 0.32, Z, .58+h*.03, h*.94, turn);
       for(let m=0;m<3;m++){
         const a=turn+m*2.094;
-        instance(1,X+sin(a)*width*.17,Y+h*(.69+.055*m),Z+cos(a)*width*.17,width,width*.94,a);
+        instance(1,X+sin(a)*width*.17,Y+h*(.69+.055*m),Z+cos(a)*width*.17,width*(.91+.16*sin(X+m)),width*(.77+.17*cos(Z+m)),a);
+        sets[1].at(-1).multiply(new T.Matrix4().makeRotationX(.54*sin(X+Z+m*2.1)));
       }
       rocks.push({ x: X, z: Z, r: 0.39, h: Y + h });
     } else if (k > 70)
