@@ -17,7 +17,7 @@ const LOAD_TIPS = [
   "Steer boats with W/S thrust & reverse and A/D rudder — press E near piers to dock.",
   "Ride straight east along the Royal Highway through Agricultural Village to the Royal Palace.",
 ];
-let loadTipIdx = 0, loadSlideIdx = 0, loadSlideTimer = null, loadStartAt = performance.now(), loadDismissed = false;
+let loadTipIdx = 0, loadSlideIdx = 0, loadSlideTimer = null, loadDismissed = false;
 function dismissLoader() {
   if (loadDismissed) return;
   loadDismissed = true;
@@ -44,9 +44,7 @@ function setLoad(pct, text) {
     if (skEl) skEl.hidden = false;
     ld.onclick = dismissLoader;
     window.addEventListener("keydown", dismissLoader, { once: true });
-    // Let players enjoy the smooth dual-image cross-fade (skippable immediately via click/key).
-    const waitMs = Math.max(1500, 4800 - (performance.now() - loadStartAt));
-    setTimeout(dismissLoader, waitMs);
+    dismissLoader();
   }
 }
 function present() {
@@ -589,6 +587,19 @@ function fieldwork() {
       vec3 outgoingLight = mix(body*getShadowMask(),
         reflectionSample*vec3(.48,.71,.82) + glint,.16+.74*reflectance);
       outgoingLight = mix(outgoingLight, albedo, haze*.56);`);
+  // Water renders the same frame a second time through its mirror camera.
+  // The main render has already synchronized every visible world transform.
+  const reflect = tidal.onBeforeRender;
+  tidal.onBeforeRender = function(renderer, world, ...args) {
+    if (args[0] === cam && !capturing && ridgeHidesWater()) return;
+    const auto = world.matrixWorldAutoUpdate;
+    world.matrixWorldAutoUpdate = false;
+    try {
+      reflect.call(this, renderer, world, ...args);
+    } finally {
+      world.matrixWorldAutoUpdate = auto;
+    }
+  };
   tidal.rotation.x = -PI / 2;
   scene.add(tidal);
   // Extra lush foliage crowns on the hero island_tree_01 trunks so canopy reads full against the sky
@@ -645,6 +656,47 @@ function fieldwork() {
   cInst.receiveShadow = true;
   cInst.castShadow = false;
   scene.add(cInst);
+}
+// A planar reflection costs another whole scene render. Skip it only if
+// the continuous, opaque terrain between the camera and a high ridge is
+// above sea level for the FULL width of the frustum. A gap, river, camera
+// near the ground or view beyond the surveyed grid always keeps reflections.
+let coastGrid;
+function ridgeHidesWater() {
+  const {x,y,z} = cam.position;
+  if (!coastGrid || y < 1 || abs(x) >= 143 || abs(z) >= 95) return false;
+  const {pos,cols,rows} = coastGrid;
+  const ray = new V(0,0,-1).applyQuaternion(cam.quaternion);
+  const alongX = abs(ray.x) >= abs(ray.z);
+  const sign = Math.sign(alongX ? ray.x : ray.z);
+  let spread = 0;
+  for (let i=-1;i<=1;i+=2) for (let j=-1;j<=1;j+=2) {
+    ray.set(i,j,0).applyMatrix4(cam.projectionMatrixInverse).applyQuaternion(cam.quaternion);
+    const forward = sign * (alongX ? ray.x : ray.z);
+    if (forward <= 0 || ray.length() > 1) return false;
+    spread = max(spread, abs(alongX ? ray.z : ray.x) / forward);
+  }
+  const step = alongX ? 288/cols : 192/rows;
+  const across = alongX ? 192/rows : 288/cols;
+  const origin = alongX ? (x+144)/step : (z+96)/step;
+  const center = alongX ? (z+96)/across : (x+144)/across;
+  // Include the two columns enclosing the eye and the outer vertices of
+  // every intersected triangle, including those in the next strip.
+  for (let col=sign>0 ? Math.floor(origin) : Math.ceil(origin);
+       col>=0 && col<=(alongX ? cols : rows); col+=sign) {
+    const distance = (col-origin)*step*sign;
+    const radius = (max(distance+step,step)*spread + 1)/across;
+    const lo = Math.floor(center-radius), hi = Math.ceil(center+radius);
+    if (lo<0 || hi>(alongX ? rows : cols)) return false;
+    let ridge = distance > 1;
+    for (let k=lo;k<=hi;k++) {
+      const h = pos.getY(alongX ? k*(cols+1)+col : col*(cols+1)+k);
+      if (h<0.2 || (distance<=1 && h>y-0.6)) return false;
+      if (h<y+0.2) ridge = false;
+    }
+    if (ridge) return true;
+  }
+  return false;
 }
 function detailTick() {
   wetWind.value = time;
@@ -1357,20 +1409,49 @@ let chart,
   until = 0,
   weapon = EMPTY_HANDS,
   nextHit = 0;
-function terrainChart() {
+// Build the radar during idle menu time in small slices. If play starts
+// immediately, finish the same job once so the first frame has a complete map.
+let chartJob;
+function terrainChart(deadline) {
+  chartJob ??= drawTerrainChart();
+  const stop = performance.now() + 5;
+  do {
+    const step = chartJob.next();
+    if (step.done) {
+      chartJob = null;
+      chart = step.value;
+      return chart;
+    }
+  } while (!deadline || (performance.now() < stop && deadline.timeRemaining() > 1));
+  requestIdleCallback(warmChart);
+}
+function warmChart(deadline) {
+  if (!chart) terrainChart(deadline);
+}
+function* drawTerrainChart() {
   let c = document.createElement("canvas");
   c.width = 1000;
   c.height = 680;
   let a = c.getContext("2d");
   const img = a.createImageData(1000, 680);
   const d = img.data;
+  // The slope sample is exactly three pixels ahead along each axis.
+  const rows = Array.from({length:4}, () => new Float64Array(1003));
+  const sample = j => {
+    const row = rows[j % 4];
+    for (let i=0; i<row.length; i++) row[i] = height(i/4 - 110, j/4 - 85);
+  };
+  for (let j=0; j<3; j++) sample(j);
   for (let j = 0; j < 680; j++) {
+    if (j && j % 8 === 0) yield;
+    sample(j + 3);
+    const row = rows[j % 4], ahead = rows[(j + 3) % 4];
     const z = j / 4 - 85;
     const edgeY = Math.min(j, 679 - j);
     for (let i = 0; i < 1000; i++) {
       const x = i / 4 - 110;
-      const y = height(x, z);
-      const slope = clamp((y - height(x + 0.75, z + 0.75)) * 32, -46, 43);
+      const y = row[i];
+      const slope = clamp((y - ahead[i + 3]) * 32, -46, 43);
       const stain =
         Math.sin(x * 0.045) * Math.cos(z * 0.041) * 5 +
         Math.sin((x + z) * 0.11) * 2.5 +
@@ -1559,9 +1640,16 @@ function updateRadar(goal, dt, moving, fast) {
     let c = document.createElement("canvas");
     c.width = c.height = 200;
     let b = c.getContext("2d");
+    // Reuse surveyed heights while preserving the local four-step color pattern.
+    const heights = new Float64Array(10000);
+    const ox = miniTile ? miniTile.x - tx : 200;
+    const oz = miniTile ? miniTile.z - tz : 200;
     for (let i = 0; i < 200; i += 2)
       for (let k = 0; k < 200; k += 2) {
-        let h = height(tx + i - 100, tz + k - 100);
+        const h = i>=ox && i<ox+200 && k>=oz && k<oz+200
+          ? miniTile.heights[(i-ox)*50 + (k-oz)/2]
+          : height(tx + i - 100, tz + k - 100);
+        heights[i*50 + k/2] = h;
         b.fillStyle =
           h < 0
             ? abs(h) < 1.1 ? "#5a7477" : "#3e575a"
@@ -1574,7 +1662,7 @@ function updateRadar(goal, dt, moving, fast) {
           b.fillRect(i, k, 2, 2);
         }
       }
-    miniTile = { x: tx, z: tz, c };
+    miniTile = { x: tx, z: tz, c, heights };
   }
   a.drawImage(miniTile.c, tx - 100, tz - 100);
   chart ??= terrainChart();
@@ -3159,7 +3247,7 @@ function weatherTick(h, swim, sail) {
   const glowLvl = clamp(night + dawn * 0.45 + rainfall * 0.45, 0, 1);
   for (let wm of houseWindows) wm.emissiveIntensity = glowLvl * 1.45;
   if (lanternPool.length && villageLamps.length) {
-    const near = villageLamps.concat(districtLamps).filter(l=>abs(l.x-p.x)<50 && abs(l.z-p.z)<50)
+    const near = glowLvl < 0.08 ? [] : villageLamps.concat(districtLamps).filter(l=>abs(l.x-p.x)<50 && abs(l.z-p.z)<50)
       .map((l) => ({ l, d: (l.x - p.x) ** 2 + (l.z - p.z) ** 2 }))
       .sort((a, b) => a.d - b.d);
     lanternPool.forEach((pl, i) => {
@@ -3916,6 +4004,10 @@ function discardArrow(s){
     child.material.dispose();
   }
 }
+function updateText(id, text) {
+  const el = $(id);
+  if (el.textContent !== text) el.textContent = text;
+}
 function adventure(dt) {
   for (let [o, s] of shade) {
     if(!o.visible){s.visible=false;continue;}
@@ -4104,7 +4196,7 @@ function adventure(dt) {
     pin = null;
     say("Waypoint reached");
   }
-  $("kit").textContent =
+  const kitText =
     "♥ " +
     p.hp +
     "   ·   " +
@@ -4114,14 +4206,15 @@ function adventure(dt) {
     rank() +
     " " +
     p.honor;
-  $("note").textContent =
+  updateText("note",
     time < until
       ? notice
       : p.jobs[1] === 1 && dist(p, sites[4]) < 16
         ? "Archery · " + p.hits.length + " / 3 · Face north"
         : p.jobs[2] !== 2 && dist(p, sites[2]) < 18
           ? "South Gate · " + p.defeated.length + " / 3 raiders driven off"
-          : "";
+          : "");
+  return kitText;
 }
 function cinema() {
   let s = p.step,
@@ -4190,6 +4283,19 @@ const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(58, 1, 0.08, 360),
   sun = new T.DirectionalLight(0xffdb99, 3),
   sky = new T.HemisphereLight(0xfff5dd, 0x928565, 1.6);
+// The scene is an identity root. Hidden top-level rigs and districts are
+// refreshed on their first visible frame, before either shadows or color draw.
+scene.updateMatrixWorld=function(force){
+  if(this.matrixAutoUpdate)this.updateMatrix();
+  if(this.matrixWorldNeedsUpdate||force){
+    if(this.matrixWorldAutoUpdate)this.matrixWorld.copy(this.matrix);
+    this.matrixWorldNeedsUpdate=false;
+    force=true;
+  }
+  for(const child of this.children){
+    if(child.visible)child.updateMatrixWorld(force);
+  }
+};
 let renderer,
   hero,
   horse,
@@ -5072,22 +5178,28 @@ const animations = Object.fromEntries(
 async function loadPeople() {
   setLoad(16, "Loading rigged human skeletons…");
   const loader = new GLTFLoader();
-  models = await Promise.all(
+  const rigs = Promise.all(
     [male, female, shortHair, longHair, beard].map(
       async (json) => (await loader.parseAsync(JSON.stringify(json), "")).scene,
     ),
   );
   setLoad(38, "Loading high-res Rocketbox faces, PBR terrain & wildlife…");
   await Promise.all([
+    rigs,
     heads().then(() => setLoad(56, "Loaded Rocketbox PBR avatars…")),
     Promise.all([landscape(),loadScenery(T,packed)]).then(() => setLoad(74, "Loaded PBR textures, sky HDR & foliage…")),
     loadFauna().then(() => setLoad(86, "Loaded animated Marwari horse, tiger & lion…")),
   ]);
+  models = await rigs;
   setLoad(93, "Preparing villages, roads and audio…");
   start(false, true);
   menu();
   setLoad(100, "Ready!");
+  if (window.requestIdleCallback) requestIdleCallback(warmChart);
 }
+// Share only the immutable tailoring. Each actor keeps their own skeleton and pose.
+const garments = new WeakMap();
+const faceOffsets = new WeakMap();
 function person(color) {
   let root = group(),
     player = color === 0x187079,
@@ -5105,6 +5217,15 @@ function person(color) {
     m.frustumCulled = false;
     if (!/superhero/i.test(m.name)) {
       m.visible = false;
+      return;
+    }
+    const base = m.geometry;
+    let variants = garments.get(base);
+    if (!variants) garments.set(base, variants = new Map());
+    const cached = variants.get(color);
+    if (cached) {
+      m.geometry = cached.geometry;
+      m.material = cached.material;
       return;
     }
     let g = (m.geometry = m.geometry.clone()),
@@ -5182,6 +5303,7 @@ function person(color) {
           "vec3 skinTex=texture2D(map,vMapUv).rgb;float weave=texture2D(fiber,cloth.yz).g;float folds=sin(cloth.z*34.+sin(cloth.y*15.)*2.+cloth.y*5.);float trim=abs(fract(cloth.z*10.)-.5);float seam=(1.-smoothstep(.025,.078,trim))*smoothstep(.8,1.15,cloth.z);diffuseColor.rgb*=mix(skinTex,vec3((.33+weave*2.65)*(.94+.12*folds-.052*seam)),smoothstep(.12,.85,cloth.x));",
         );
     };
+    variants.set(color, {geometry:g, material:m.material});
   });
   const identity = player
     ? 0
@@ -5193,41 +5315,46 @@ function person(color) {
         ? 0
         : 2;
   const face = portraits[identity].clone();
-  face.geometry.computeBoundingBox();
-  // Measure real cylindrical neck-ring centroid (for aisha_formal, 0..0.22 is her chest V-tip, neck is 0.30..0.44!)
-  const fp = face.geometry.attributes.position,
-    fb = face.geometry.boundingBox,
-    fh = fb.max.y - fb.min.y;
-  const loFrac = identity === 3 ? 0.3 : 0.0,
-    hiFrac = identity === 3 ? 0.44 : 0.14;
-  let bX = 0,
-    bZ = 0,
-    bN = 0;
-  for (let vi = 0; vi < fp.count; vi++) {
-    const fy = fp.getY(vi);
-    if (fy >= fb.min.y + fh * loFrac && fy <= fb.min.y + fh * hiFrac) {
-      bX += fp.getX(vi);
-      bZ += fp.getZ(vi);
-      bN++;
+  const offsets = faceOffsets.get(face.geometry);
+  if (offsets) {
+    face.scale.copy(offsets.scale);
+    face.position.copy(offsets.position);
+  } else {
+    face.geometry.computeBoundingBox();
+    // Measure real cylindrical neck-ring centroid (for aisha_formal, 0..0.22 is her chest V-tip, neck is 0.30..0.44!)
+    const fp = face.geometry.attributes.position,
+      fb = face.geometry.boundingBox,
+      fh = fb.max.y - fb.min.y;
+    const loFrac = identity === 3 ? 0.3 : 0.0,
+      hiFrac = identity === 3 ? 0.44 : 0.14;
+    let bX = 0,
+      bZ = 0,
+      bN = 0;
+    for (let vi = 0; vi < fp.count; vi++) {
+      const fy = fp.getY(vi);
+      if (fy >= fb.min.y + fh * loFrac && fy <= fb.min.y + fh * hiFrac) {
+        bX += fp.getX(vi);
+        bZ += fp.getZ(vi);
+        bN++;
+      }
     }
+    bX = bN ? bX / bN : 0;
+    bZ = bN ? bZ / bN : 0;
+    const targetH = identity === 1 ? 0.365 : identity === 3 ? 0.388 : identity === 0 ? 0.335 : 0.325;
+    const scale = targetH / fh;
+    face.scale.setScalar(scale);
+    face.position.set(
+      -bX * scale,
+      (f ? 1.762 : identity === 0 ? 1.816 : 1.824) - fb.max.y * scale,
+      (f ? -0.026 : identity === 0 ? -0.026 : -0.018) - bZ * scale,
+    );
+    faceOffsets.set(face.geometry, {scale:face.scale.clone(), position:face.position.clone()});
   }
-  bX = bN ? bX / bN : 0;
-  bZ = bN ? bZ / bN : 0;
-  const targetH = identity === 1 ? 0.365 : identity === 3 ? 0.388 : identity === 0 ? 0.335 : 0.325;
-  const scale = targetH / fh;
-  face.scale.setScalar(scale);
-  face.position.set(
-    -bX * scale,
-    (f ? 1.762 : identity === 0 ? 1.816 : 1.824) - fb.max.y * scale,
-    (f ? -0.026 : identity === 0 ? -0.026 : -0.018) - bZ * scale,
-  );
   model.add(face);
-  model.updateMatrixWorld();
   head.attach(face);
   root.face = face;
   function anchor(b, y) {
     let child = group(model, 0, y);
-    model.updateMatrixWorld();
     b.attach(child);
     return child;
   }
@@ -5978,14 +6105,18 @@ const lanes = [
   ...eastRoads,
   ...seaLanes,
 ];
-function trailDist(x, z) {
+// The widest road query used by a terrain tile is 9 units. Only test
+// segments whose bounds intersect the tile expanded by that amount.
+const roadSegments=lanes.map(([a,b,c,f])=>({
+  a,b,dx:c-a,dz:f-b,len2:(c-a)**2+(f-b)**2,
+  left:min(a,c),right:max(a,c),top:min(b,f),bottom:max(b,f)
+}));
+function trailDist(x, z, segments=roadSegments) {
   // The east edge of the temple overlaps the first streamed terrain tile.
   // Respect local roads there as well as the long-distance route network.
   let d = abs(x)<155 && abs(z)<105 ? road(x,z)**2 : Infinity;
-  for (let [a, b, c, f] of lanes) {
-    let dx = c - a,
-      dz = f - b,
-      u = clamp(((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz), 0, 1);
+  for (const {a,b,dx,dz,len2} of segments) {
+    const u = clamp(((x - a) * dx + (z - b) * dz) / len2, 0, 1);
     d = min(d, (x - a - u * dx) ** 2 + (z - b - u * dz) ** 2);
   }
   return Math.sqrt(d);
@@ -6155,6 +6286,8 @@ function regionTile(i, j) {
     pos = geo.attributes.position,
     uv = geo.attributes.uv,
     c = [];
+  const nearbyRoads=roadSegments.filter(l=>l.left<=x+58 && l.right>=x-58 &&
+    l.top<=z+58 && l.bottom>=z-58);
   let random = (i * 7489 + j * 7517 + 881729) >>> 0,
     rand = () =>
       (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -6165,7 +6298,7 @@ function regionTile(i, j) {
     pos.setY(k, h);
     uv.setXY(k, X / 288, -Z / 196);
     c.push(
-      h > 0.3 ? clamp((8.2 + 0.8*sin(X*.29+Z*.41) - trailDist(X, Z)) * 0.42, 0, 1) : 0,
+      h > 0.3 ? clamp((8.2 + 0.8*sin(X*.29+Z*.41) - trailDist(X, Z, nearbyRoads)) * 0.42, 0, 1) : 0,
       0.75 + rand() * 0.29,
       clamp(1 - h * 0.44, 0, 1),
     );
@@ -6176,13 +6309,11 @@ function regionTile(i, j) {
   ground ??= groundMat();
   mesh(root, geo, ground, x, 0, z).castShadow = false;
   let sets = [[], [], [], []];
+  const tileScale=new T.Vector3();
   function instance(slot, x, y, z, w, h, ang) {
-    let o = new T.Object3D();
-    o.position.set(x, y, z);
-    o.scale.set(w, h, w);
-    o.rotation.y = ang;
-    o.updateMatrix();
-    sets[slot].push(o.matrix);
+    const matrix = new T.Matrix4().makeRotationY(ang);
+    matrix.scale(tileScale.set(w,h,w)).setPosition(x,y,z);
+    sets[slot].push(matrix);
   }
   // Sample the rendered terrain triangles so the roots meet sloped ground.
   const treeSeed=random;
@@ -6208,7 +6339,7 @@ function regionTile(i, j) {
       Y = height(X, Z);
     if (
       Y < 1 ||
-      trailDist(X, Z) < 7.5 ||
+      trailDist(X, Z, nearbyRoads) < 7.5 ||
       landmarks.some(s=>hypot(s.x-X,s.z-Z)<(s.kind==="lamp"?1.3:5.4)) ||
       (X<108 && X>84 && abs(Z)<20) ||
       (abs(X-680)<60 && abs(Z)<61) ||
@@ -6479,7 +6610,28 @@ function world() {
   }
   geo.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  mesh(scene, geo, groundMat(), 0, 0, 0).castShadow = false;
+  // Share the original surface and normals across tiles. Only submit faces
+  // from tiles touching the view, even when looking away from the coast.
+  const surface = groundMat();
+  const {widthSegments: cols, heightSegments: rows} = geo.parameters;
+  coastGrid = {pos,cols,rows};
+  for (let y=0; y<rows; y+=44) for (let x=0; x<cols; x+=64) {
+    const w = min(64, cols-x), h = min(44, rows-y);
+    const indices = new Uint32Array(w*h*6);
+    const bounds = new T.Box3(), point = new T.Vector3();
+    for (let j=0; j<=h; j++) {
+      const start = ((y+j)*cols+x)*6;
+      if (j<h) indices.set(geo.index.array.subarray(start,start+w*6), j*w*6);
+      for (let i=0; i<=w; i++)
+        bounds.expandByPoint(point.fromBufferAttribute(pos,(y+j)*(cols+1)+x+i));
+    }
+    const patch = new T.BufferGeometry();
+    for (const [name, attr] of Object.entries(geo.attributes)) patch.setAttribute(name,attr);
+    patch.setIndex(new T.BufferAttribute(indices,1));
+    patch.boundingBox = bounds;
+    patch.boundingSphere = bounds.getBoundingSphere(new T.Sphere());
+    mesh(scene, patch, surface, 0, 0, 0).castShadow = false;
+  }
   water = mesh(
     scene,
     new T.PlaneGeometry(5800, 4600).rotateX(-PI / 2),
@@ -7669,7 +7821,8 @@ function world() {
   let batches = {};
   fixed.traverse((o) => {
     if (o.isMesh) {
-      let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      // Keep indexed surfaces indexed so adjoining faces reuse vertex shader work.
+      const g = o.geometry.clone();
       g.applyMatrix4(o.matrixWorld);
       (batches[o.material.uuid] ??= { mat: o.material, parts: [] }).parts.push(
         g,
@@ -7685,7 +7838,7 @@ function world() {
     // the camera and shadow frusta can reject whole streets behind them.
     const groups=new Map();
     if(!mat.transparent && parts.length>6 &&
-        parts.reduce((n,g)=>n+g.attributes.position.count,0)>24000){
+        parts.reduce((n,g)=>n+(g.index?.count ?? g.attributes.position.count),0)>24000){
       for(const part of parts){
         part.computeBoundingBox();
         const {min:lo,max:hi}=part.boundingBox;
@@ -7695,7 +7848,24 @@ function world() {
       }
     }else groups.set(0,parts);
     function bake(groupParts){
+      // Concatenate triangle indices directly into one typed array. Some
+      // ornaments have no index, so assign those vertices sequentially.
+      const vertices = groupParts.reduce((n,g)=>n+g.attributes.position.count,0);
+      const count = groupParts.reduce((n,g)=>n+(g.index?.count ?? g.attributes.position.count),0);
+      const indices = vertices < 65536 ? new Uint16Array(count) : new Uint32Array(count);
+      let cursor = 0, offset = 0;
+      for (const part of groupParts) {
+        const src = part.index?.array, size = part.attributes.position.count;
+        if (src) {
+          for (let i=0; i<src.length; i++) indices[cursor++] = offset + src[i];
+          part.setIndex(null);
+        } else {
+          for (let i=0; i<size; i++) indices[cursor++] = offset + i;
+        }
+        offset += size;
+      }
       const geom = mergeGeometries(groupParts);
+      geom.setIndex(new T.BufferAttribute(indices,1));
       // Project surfaces at a consistent world scale, including stone insets.
       const pos = geom.attributes.position,
         nor = geom.attributes.normal,
@@ -8604,13 +8774,42 @@ function preset() {
     ssr: n > 0,
   });
 }
+// Use a min-heap for the bounded A* search. Ties favor the newest
+// entry, matching the old stable descending sort followed by pop().
 function npcRoute(a, target) {
   let open = [{ x: a.x, z: a.z, cost: 0, score: 0 }],
     seen = new Set(),
     out = [];
+  let order = 0;
+  const first = (a,b) => a.score<b.score || (a.score===b.score && a.order>b.order);
+  function push(node) {
+    node.order = ++order;
+    let i = open.length;
+    while (i>0) {
+      const parent = (i-1)>>1;
+      if (!first(node,open[parent])) break;
+      open[i] = open[parent];
+      i = parent;
+    }
+    open[i] = node;
+  }
+  function take() {
+    const head = open[0], tail = open.pop();
+    if (open.length) {
+      let i = 0;
+      while (2*i+1 < open.length) {
+        let j = 2*i+1;
+        if (j+1 < open.length && first(open[j+1],open[j])) j++;
+        if (!first(open[j],tail)) break;
+        open[i] = open[j];
+        i = j;
+      }
+      open[i] = tail;
+    }
+    return head;
+  }
   for (let i = 0; open.length && i < 260; i++) {
-    open.sort((u, v) => v.score - u.score);
-    let q = open.pop(),
+    let q = take(),
       key = Math.round(q.x) + "," + Math.round(q.z);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -8641,7 +8840,7 @@ function npcRoute(a, target) {
       )
         continue;
       let cost = q.cost + hypot(dx, dz);
-      open.push({ x, z, last: q, cost, score: cost + dist({ x, z }, target) });
+      push({ x, z, last: q, cost, score: cost + dist({ x, z }, target) });
     }
   }
   return [target];
@@ -9101,7 +9300,7 @@ function loop(now) {
                 },
               ]
             : null;
-  adventure(dt);
+  let kitText = adventure(dt);
   community(dt);
   wildlifeTick();
   predatorsTick(dt);
@@ -9143,10 +9342,11 @@ function loop(now) {
       : "<small>" + regions[p.x < 0 ? 0 : p.x < 54 ? 1 : 2] + "</small>" + (pin ? "Custom marker" : objective());
     updateMarkup("objective",missionHTML);
   }
-  $("hint").textContent = focus ? "E   ·   " + focus[0] : "";
+  updateText("hint", focus ? "E   ·   " + focus[0] : "");
   showKeys(ride,sail,swim);
-  if (ride) $("kit").textContent += " · " + Math.round(v/max(.001,dt)*3.6) + " km/h";
-  else if (swim||wading) $("kit").textContent += " · Stamina " + Math.ceil(stamina) + "%";
+  if (ride) kitText += " · " + Math.round(v/max(.001,dt)*3.6) + " km/h";
+  else if (swim||wading) kitText += " · Stamina " + Math.ceil(stamina) + "%";
+  updateText("kit",kitText);
   weatherTick(h, swim, sail);
   let eyeY = swim ? max(1.05, h + 1.85) : h + (keys.control ? 0.99 : 1.42);
   eyeSmooth =
@@ -9560,9 +9760,9 @@ function toolsTick(dt, now) {
       resize();
     }
   }
-  $("meter").textContent =
+  updateText("meter",
     clockText() + " · " + weather + " · " + (prefs.fps ? fps + " FPS · " : "") +
-    (document.pointerLockElement ? "Mouse captured" : "Mouse look · WASD to move");
+    (document.pointerLockElement ? "Mouse captured" : "Mouse look · WASD to move"));
 }
 onresize = resize;
 oncontextmenu = (e) => {

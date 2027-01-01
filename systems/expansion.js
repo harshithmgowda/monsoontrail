@@ -292,6 +292,32 @@ export function createExpansion(api) {
   }
 
   // ---- Build Rich New Settlements, Rice Paddies, Plantations, Capital, Palace, Campsites, Boats, Chests & Interiors ----
+  function batchPlants(parent){
+    const batches=new Map();
+    for(const m of parent.children){
+      if(!m.isMesh || m.material.transparent)continue;
+      const key=[m.geometry.id,m.material.id,m.castShadow,m.receiveShadow,
+        Math.floor(m.position.x/12),Math.floor(m.position.z/12)].join("/");
+      if(!batches.has(key))batches.set(key,[]);
+      batches.get(key).push(m);
+    }
+    for(const list of batches.values()){
+      if(list.length<2)continue;
+      const source=list[0];
+      const batch=new T.InstancedMesh(source.geometry,source.material,list.length);
+      batch.castShadow=source.castShadow;
+      batch.receiveShadow=source.receiveShadow;
+      list.forEach((m,i)=>{
+        m.updateMatrix();
+        batch.setMatrixAt(i,m.matrix);
+        parent.remove(m);
+      });
+      batch.matrixAutoUpdate=false;
+      batch.updateMatrix();
+      batch.computeBoundingSphere();
+      parent.add(batch);
+    }
+  }
   function buildWorld() {
     if (state.built) return;
     state.built = true;
@@ -407,18 +433,19 @@ export function createExpansion(api) {
     const mossRockMat = new T.MeshStandardMaterial({ color: 0x565a44, roughness: 0.94 });
     const floraGroup = group(scene);
     const shrubMat = getFrondMat();
+    const sprig=new T.PlaneGeometry(1.15,1.35), petal=new T.CircleGeometry(.11,7);
     function addHibiscus(x, z) {
       const y = height(x, z);
       for (let k = 0; k < 4; k++) {
         const a = (k / 4) * PI * 2 + x * 0.3;
-        const leaf = new T.Mesh(new T.PlaneGeometry(1.15, 1.35), shrubMat);
+        const leaf = new T.Mesh(sprig, shrubMat);
         leaf.position.set(x + cos(a) * 0.32, y + 0.42, z + sin(a) * 0.32);
         leaf.rotation.set(0.68, a, 0, "YXZ");
         floraGroup.add(leaf);
       }
       for (let k = 0; k < 3; k++) {
         const a = k * 2.1 + x;
-        const bloom = new T.Mesh(new T.CircleGeometry(0.11, 7), hibMat);
+        const bloom = new T.Mesh(petal, hibMat);
         bloom.position.set(x + cos(a) * 0.42, y + 0.56 + (k % 2) * 0.14, z + sin(a) * 0.4);
         bloom.rotation.set(-0.6, a, 0);
         floraGroup.add(bloom);
@@ -441,6 +468,7 @@ export function createExpansion(api) {
       addHibiscus(lx + 2.4, lz + 1.8);
     }
 
+    batchPlants(floraGroup);
     // Highway stone milestones every 100 m along the straight Royal Highway (east!)
     for (let mx = 160; mx <= 1360; mx += 100) {
       const my = height(mx, 0);
@@ -502,6 +530,7 @@ export function createExpansion(api) {
         if (abs(r) <= 1 && abs(c) <= 1) addBanana(g, px, py, pz);
         else addPalm(g, px, py, pz, 7.5 + ((r + c) & 3) * 1.4);
       }
+      batchPlants(g);
     }
 
     // 3. Hidden River Settlement (-260, 290) — enterable grounded island homes with furnished interiors!
